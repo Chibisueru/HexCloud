@@ -113,8 +113,10 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
     LaunchedEffect(file.id) { c.drive.markOpened(file.id) }
     fun step(d: Int) { index = (index + d).coerceIn(0, list.lastIndex) }
     /** Keys for the video or music on screen (Space plays/pauses); true when it used the key. */
-    var mediaKeys by remember { mutableStateOf<((Key) -> Boolean)?>(null) }
-    LaunchedEffect(file.id) { mediaKeys = null }
+    // Kept with the file it belongs to: a player registers as it starts, so clearing it on a
+    // file change could come after the new player's registration and undo it.
+    var mediaKeys by remember { mutableStateOf<Pair<String, (Key) -> Boolean>?>(null) }
+    val keysHere = mediaKeys?.takeIf { it.first == file.id }?.second
     val fullscreen = LocalFullscreen.current
     val kind = kindOf(file.mimeType, file.name)
     // When the music player moves on to another song by itself, the viewer moves on with it
@@ -131,7 +133,7 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
         color = Color(0xF0101114),
         modifier = Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            if (e.key != Key.Escape && mediaKeys?.invoke(e.key) == true) return@onPreviewKeyEvent true
+            if (e.key != Key.Escape && keysHere?.invoke(e.key) == true) return@onPreviewKeyEvent true
             when (e.key) {
                 Key.Escape -> { if (fullscreen.isFullscreen()) fullscreen.set(false) else onClose(); true }
                 Key.DirectionLeft -> { step(-1); true }
@@ -156,9 +158,9 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
                 when {
                     kind == FileKind.IMAGE && canPreviewImage(file.name) -> ImageView(c, file)
                     kind == FileKind.VIDEO -> key(file.id) { VideoPlayerView(c, file, list.filter { isSubtitleFile(it.name) },
-                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, onKeysReady = { mediaKeys = it }) }
+                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, onKeysReady = { mediaKeys = file.id to it }) }
                     kind == FileKind.AUDIO -> MusicPlayerView(c, file, list.filter { kindOf(it.mimeType, it.name) == FileKind.AUDIO }) { toggle ->
-                        mediaKeys = { k -> if (k == Key.Spacebar) { toggle(); true } else false }
+                        mediaKeys = file.id to { k -> if (k == Key.Spacebar) { toggle(); true } else false }
                     }
                     kind == FileKind.PDF -> PdfFileView(c, file)
                     kind == FileKind.TEXT && file.size < 5_000_000 -> TextView(c, file)
