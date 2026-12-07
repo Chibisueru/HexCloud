@@ -24,11 +24,15 @@ import io.github.chibisueru.hexcloud.desktop.media.NO_SUBTITLES
 import io.github.chibisueru.hexcloud.desktop.media.SubtitlePart
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
 import kotlinx.coroutines.Job
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.key.Key
@@ -412,6 +416,42 @@ private fun SeekRow(s: PlaybackState, onSeek: (Long) -> Unit, light: Boolean, mo
     }
 }
 
+/**
+ * A slider track split by a gap at [split] (the volume bar's 100 %), both ends of the gap rounded.
+ * Otherwise like Material's: a gap around the thumb and a dot at the end.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SplitTrack(state: SliderState, split: Float, active: Color, inactive: Color) {
+    Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+        val w = size.width; val h = size.height
+        val range = state.valueRange
+        fun x(v: Float) = ((v - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f) * w
+        val thumb = x(state.value)
+        val round = h / 2
+        val inside = 2.dp.toPx()
+        // The cuts in the track: around the thumb (squarish ends, as Material has) and at the split (round ends).
+        val cuts = listOf(
+            Triple(thumb - 6.dp.toPx(), thumb + 6.dp.toPx(), inside),
+            Triple(x(split) - 3.dp.toPx(), x(split) + 3.dp.toPx(), round),
+        ).sortedBy { it.first }
+        var start = 0f
+        var startRound = round
+        fun piece(l: Float, r: Float, lr: Float, rr: Float) {
+            if (r - l < 1f) return
+            val a = minOf(lr, (r - l) / 2); val b = minOf(rr, (r - l) / 2)
+            val path = Path().apply { addRoundRect(RoundRect(l, 0f, r, h, CornerRadius(a), CornerRadius(b), CornerRadius(b), CornerRadius(a))) }
+            drawPath(path, if (l < thumb) active else inactive)
+        }
+        for ((a, b, r) in cuts) {
+            if (a > start) piece(start, a, startRound, r)
+            if (b > start) { start = b; startRound = r }
+        }
+        if (w > start) piece(start, w, startRound, round)
+        if (w - thumb > 6.dp.toPx() + h) drawCircle(active, 2.dp.toPx(), Offset(w - round, h / 2))
+    }
+}
+
 /** Boosted volume (above 100 %). */
 private val BoostRed = Color(0xFFFF5252)
 
@@ -441,20 +481,15 @@ private fun VolumeControl(volume: Float, light: Boolean, max: Float = 1f, width:
         }
         val colors = if (boosted) SliderDefaults.colors(thumbColor = BoostRed, activeTrackColor = BoostRed, inactiveTrackColor = Color.White.copy(alpha = 0.25f))
         else playerSliderColors(light)
-        val mark = if (light) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
         Slider(
             value = volume, onValueChange = { v -> onChange(if (max > 1f && kotlin.math.abs(v - 1f) < 0.03f) 1f else v) }, // sticks at 100 %
             valueRange = 0f..max,
-            modifier = Modifier.width(width).drawWithContent {
-                drawContent()
-                if (max > 1f) {
-                    // The 100 % mark. The track runs between the thumb's two end positions, which are symmetric.
-                    val x = size.width / max
-                    val h = 8.dp.toPx()
-                    drawLine(mark.copy(alpha = 0.9f), Offset(x, size.height / 2 - h), Offset(x, size.height / 2 + h), strokeWidth = 2.dp.toPx())
-                }
-            },
+            modifier = Modifier.width(width),
             colors = colors,
+            track = { state ->
+                if (max > 1f) SplitTrack(state, split = 1f, active = if (boosted) BoostRed else colors.activeTrackColor, inactive = colors.inactiveTrackColor)
+                else SliderDefaults.Track(state, colors = colors)
+            },
         )
         if (max > 1f) Text(
             "${(volume * 100).roundToInt()}%", color = if (boosted) BoostRed else tint, style = MaterialTheme.typography.labelMedium,
