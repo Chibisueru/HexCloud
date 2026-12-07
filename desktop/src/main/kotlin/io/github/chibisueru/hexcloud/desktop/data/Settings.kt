@@ -1,0 +1,63 @@
+package io.github.chibisueru.hexcloud.desktop.data
+
+import io.github.chibisueru.hexcloud.desktop.AppDirs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class AppSettings(
+    /** The Nextcloud server, e.g. "https://drive.example.com" (the app password is in account.json). */
+    val server: String = "",
+    val user: String = "",
+    val accountName: String = "",
+    /** 0 = follow the system, 1 = light, 2 = dark. */
+    val themeMode: Int = 0,
+    /** Take the colors from the desktop's accent color. */
+    val systemAccent: Boolean = true,
+    val viewMode: ViewMode = ViewMode.LIST,
+    val sortMode: SortMode = SortMode.NAME,
+    /** Each folder's own sort order (key: folder ID, "root", or "special:…"). */
+    val folderSorts: Map<String, SortMode> = emptyMap(),
+    val downloadDir: String = "",
+    /** Closing the window leaves the app running (transfers, music) until Quit. */
+    val keepRunning: Boolean = true,
+    /** The players' volume, 0 to 1. */
+    val volume: Float = 1f,
+    val lastSyncAt: Long = 0,
+    /** When files were last opened on this computer (Recent). */
+    val recent: Map<String, Long> = emptyMap(),
+) {
+    val isConfigured get() = server.isNotBlank() && user.isNotBlank()
+    fun sortFor(key: String) = folderSorts[key] ?: sortMode
+    val downloadFolder: File get() = downloadDir.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory } ?: AppDirs.downloads
+}
+
+/** Settings in a small JSON file in the app's data folder. */
+class SettingsStore {
+    private val file = File(AppDirs.data, "settings.json")
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val _flow = MutableStateFlow(load())
+    val flow: StateFlow<AppSettings> = _flow
+    val current: AppSettings get() = _flow.value
+
+    private fun load(): AppSettings = runCatching { json.decodeFromString<AppSettings>(file.readText()) }.getOrDefault(AppSettings())
+
+    @Synchronized
+    fun update(change: (AppSettings) -> AppSettings) {
+        _flow.update(change)
+        runCatching {
+            val tmp = File(file.parentFile, "settings.json.tmp")
+            tmp.writeText(json.encodeToString(_flow.value))
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }
+    }
+
+    /** Signs out: keeps the server address and appearance, forgets the account and drive. */
+    fun clearConnection() = update {
+        it.copy(user = "", accountName = "", lastSyncAt = 0, recent = emptyMap())
+    }
+}

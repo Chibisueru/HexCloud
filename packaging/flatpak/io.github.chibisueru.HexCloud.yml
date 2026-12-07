@@ -1,0 +1,42 @@
+# Flatpak of the desktop app. Repackages the prebuilt app image (bundled Java runtime included)
+# that CI makes with `./gradlew :desktop:createDistributable` (HexCloud-linux-x64.tar.gz),
+# like the Arch package. Built by the "flatpak" job in .github/workflows/desktop.yml:
+#   flatpak-builder --repo=repo build packaging/flatpak/io.github.chibisueru.HexCloud.yml
+app-id: io.github.chibisueru.HexCloud
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: hex-cloud
+finish-args:
+  - --share=network
+  - --share=ipc
+  # Compose for Desktop draws through AWT, which runs on X11 (XWayland on Wayland desktops).
+  - --socket=x11
+  - --device=dri
+  - --socket=pulseaudio
+  # Tray icon and notifications.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # The file pickers are AWT/Swing dialogs, not the portal, so uploads and downloads need the home folder.
+  - --filesystem=home
+  # Colors follow the desktop: GTK 4's accent and iNiR / illogical-impulse's palette.
+  - --filesystem=xdg-config/gtk-4.0:ro
+  - --filesystem=~/.local/state/quickshell:ro
+modules:
+  - name: hex-cloud
+    buildsystem: simple
+    build-commands:
+      - tar --no-same-owner -xzf HexCloud-linux-x64.tar.gz
+      - mkdir -p /app/lib /app/bin
+      - cp -a HexCloud /app/lib/hex-cloud
+      - ln -s /app/lib/hex-cloud/bin/HexCloud /app/bin/hex-cloud
+      - install -Dm644 io.github.chibisueru.HexCloud.desktop /app/share/applications/io.github.chibisueru.HexCloud.desktop
+      - for d in icons/*/; do install -Dm644 "$d/hex-cloud.png" "/app/share/icons/hicolor/$(basename "$d")/apps/io.github.chibisueru.HexCloud.png"; done
+    sources:
+      - type: file
+        path: HexCloud-linux-x64.tar.gz
+      - type: file
+        path: io.github.chibisueru.HexCloud.desktop
+      - type: dir
+        path: ../linux/icons
+        dest: icons

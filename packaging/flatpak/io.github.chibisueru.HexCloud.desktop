@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=HexCloud
+GenericName=Cloud storage
+Comment=Files, music and videos from your own Nextcloud server
+Exec=hex-cloud %F
+Icon=io.github.chibisueru.HexCloud
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=cloud;drive;nextcloud;webdav;storage;music;video;
+StartupWMClass=hex-cloud

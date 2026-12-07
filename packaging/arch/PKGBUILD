@@ -1,0 +1,26 @@
+# Maintainer: Chibisueru
+# Repackages the prebuilt app image (bundled Java runtime included) made by
+# `./gradlew :desktop:createDistributable`, which CI tars up as HexCloud-linux-x64.tar.gz.
+pkgname=hex-cloud
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Files, music and videos from your own Nextcloud server"
+arch=('x86_64')
+url="https://github.com/Chibisueru/HexCloud"
+license=('LicenseRef-unknown')
+depends=('glibc' 'gcc-libs' 'openssl' 'zlib' 'fontconfig' 'freetype2' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'alsa-lib' 'hicolor-icon-theme')
+optdepends=('xdg-utils: open files with their default app')
+options=('!strip' '!debug')
+source=("HexCloud-linux-x64.tar.gz" "hex-cloud.desktop" "icons.tar.gz")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -d "$pkgdir/opt/hex-cloud"
+  cp -a "$srcdir/HexCloud/." "$pkgdir/opt/hex-cloud/"
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/hex-cloud/bin/HexCloud "$pkgdir/usr/bin/hex-cloud"
+  install -Dm644 "$srcdir/hex-cloud.desktop" "$pkgdir/usr/share/applications/hex-cloud.desktop"
+  for dir in "$srcdir"/icons/*/; do
+    install -Dm644 "$dir/hex-cloud.png" "$pkgdir/usr/share/icons/hicolor/$(basename "$dir")/apps/hex-cloud.png"
+  done
+}

@@ -1,0 +1,526 @@
+package io.github.chibisueru.hexcloud.shared.nextcloud
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import okio.source
+import org.w3c.dom.Element
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** A signed-in Nextcloud account: the server, the user, and an app password made for this device. */
+@Serializable
+data class NcAccount(val server: String, val user: String, val appPassword: String, val displayName: String = "")
+
+/** A file or folder on the server. [path] is relative to the user's files, starts with "/", and is decoded. */
+data class NcItem(
+    val path: String,
+    val isDir: Boolean,
+    val size: Long,
+    val modified: Long,
+    val mimeType: String,
+    val fileId: Long,
+    val etag: String,
+    val favorite: Boolean,
+    val hasPreview: Boolean,
+) {
+    val name: String get() = path.trimEnd('/').substringAfterLast('/')
+    val parent: String get() = parentOf(path)
+}
+
+/** An item in the server's trash bin. [trashName] is its name inside the trash (e.g. "x.mkv.d1765000000"). */
+data class NcTrashItem(
+    val trashName: String,
+    val name: String,
+    val originalPath: String,
+    val deletedAt: Long,
+    val isDir: Boolean,
+    val size: Long,
+    val mimeType: String,
+    val fileId: Long,
+)
+
+class NcException(message: String, val code: Int = 0) : IOException(message) {
+    val unauthorized get() = code == 401
+}
+
+/** "/a/b/c" -> "/a/b"; "/a" -> "/". */
+fun parentOf(path: String): String {
+    val p = path.trimEnd('/')
+    val i = p.lastIndexOf('/')
+    return if (i <= 0) "/" else p.substring(0, i)
+}
+
+fun childPath(parent: String, name: String) = if (parent == "/" || parent.isEmpty()) "/$name" else "${parent.trimEnd('/')}/$name"
+
+/** What [NcLogin.start] gives: open [loginUrl] in a browser, then poll until the user approves. */
+data class NcLoginStart(val loginUrl: String, val pollEndpoint: String, val token: String)
+
+/** Nextcloud's browser login (Login Flow v2): the user approves in their browser, the app gets its own app password. */
+class NcLogin(private val http: OkHttpClient = Nextcloud.defaultHttp()) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Adds https:// when no scheme is given and drops trailing slashes. */
+    fun normalize(server: String): String {
+        var s = server.trim().trimEnd('/')
+        if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://$s"
+        return s
+    }
+
+    suspend fun start(server: String): NcLoginStart = withContext(Dispatchers.IO) {
+        val base = normalize(server)
+        val req = Request.Builder().url("$base/index.php/login/v2").post(ByteArray(0).toRequestBody())
+            .header("User-Agent", Nextcloud.USER_AGENT).build()
+        val body = http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw NcException(
+                if (r.code == 404) "No Nextcloud found at $base" else "The server answered ${r.code}", r.code,
+            )
+            r.body.string()
+        }
+        val o = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: throw NcException("No Nextcloud found at $base")
+        val poll = o["poll"]!!.jsonObject
+        NcLoginStart(o.str("login")!!, poll.str("endpoint")!!, poll.str("token")!!)
+    }
+
+    /** The account once the user has approved in the browser; null while still waiting. */
+    suspend fun poll(start: NcLoginStart): NcAccount? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(start.pollEndpoint)
+            .post("token=${start.token}".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .header("User-Agent", Nextcloud.USER_AGENT).build()
+        http.newCall(req).execute().use { r ->
+            when {
+                r.code == 404 -> null
+                !r.isSuccessful -> throw NcException("Login failed (${r.code})", r.code)
+                else -> {
+                    val o = json.parseToJsonElement(r.body.string()).jsonObject
+                    NcAccount(normalize(o.str("server")!!), o.str("loginName")!!, o.str("appPassword")!!)
+                }
+            }
+        }
+    }
+
+    private fun JsonObject.str(k: String) = this[k]?.jsonPrimitive?.contentOrNull
+}
+
+/** WebDAV and OCS calls for one account. All calls block; the suspend ones move to the IO dispatcher. */
+class Nextcloud(val account: NcAccount, private val http: OkHttpClient = defaultHttp()) {
+    private val auth = Credentials.basic(account.user, account.appPassword, Charsets.UTF_8)
+    private val davRoot = "${account.server}/remote.php/dav"
+    private val filesRoot = "$davRoot/files/${encodeSegment(account.user)}"
+    /** The href prefix of the user's files as the server writes it (path only, encoded). */
+    private val filesHrefPrefix = java.net.URI(filesRoot).rawPath.trimEnd('/')
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun fileUrl(path: String) = filesRoot + encodePath(path)
+
+    /** Headers a player needs to fetch [fileUrl] itself. */
+    val authHeader: String get() = auth
+
+    private fun request(url: String) = Request.Builder().url(url).header("Authorization", auth).header("User-Agent", USER_AGENT)
+
+    private fun call(req: Request): Response {
+        val r = http.newCall(req).execute()
+        if (!r.isSuccessful && r.code != 207) {
+            val code = r.code
+            val msg = r.body.string().let { davError(it) } ?: r.message.ifBlank { "HTTP $code" }
+            r.close()
+            throw NcException(
+                when (code) {
+                    401 -> "Signed out by the server. Sign in again."
+                    403 -> "Not allowed: $msg"
+                    404 -> "Not found"
+                    405, 409 -> msg
+                    412 -> "Something with that name already exists"
+                    423 -> "The file is locked"
+                    507 -> "The server is out of space"
+                    else -> "Server error $code: $msg"
+                }, code,
+            )
+        }
+        return r
+    }
+
+    private fun davError(body: String): String? =
+        Regex("<s:message>(.*?)</s:message>", RegexOption.DOT_MATCHES_ALL).find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+    // ---- Listing ----
+
+    /** The folder itself (first) and its direct children. */
+    suspend fun list(path: String): List<NcItem> = withContext(Dispatchers.IO) { propfind(fileUrl(path), depth = "1") }
+
+    /** One item, or null if it doesn't exist. */
+    suspend fun stat(path: String): NcItem? = withContext(Dispatchers.IO) {
+        try { propfind(fileUrl(path), depth = "0").firstOrNull() } catch (e: NcException) { if (e.code == 404) null else throw e }
+    }
+
+    /** Changes whenever anything below the user's root changes. */
+    suspend fun rootEtag(): String = withContext(Dispatchers.IO) {
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"""
+        val r = call(request(fileUrl("/")).method("PROPFIND", body.toRequestBody(XML)).header("Depth", "0").build())
+        val text = r.use { it.body.string() }
+        Regex("<d:getetag>\"?([^<\"]*)\"?</d:getetag>").find(text)?.groupValues?.get(1) ?: ""
+    }
+
+    /**
+     * Every file and folder the user has, external storages included, read folder by folder.
+     * (Nextcloud's SEARCH would be one request, but it leaves out most of what's on external
+     * storages. Visiting each folder also makes the server notice changes made on such disks.)
+     */
+    suspend fun listAll(): List<NcItem> = withContext(Dispatchers.IO) { crawl() }
+
+    private suspend fun crawl(): List<NcItem> = coroutineScope {
+        val out = java.util.concurrent.ConcurrentLinkedQueue<NcItem>()
+        val gate = Semaphore(8)
+        suspend fun visit(path: String) {
+            val children = gate.withPermit { propfind(fileUrl(path), depth = "1") }.filter { it.path != path }
+            out += children
+            children.filter { it.isDir }.map { async { visit(it.path) } }.awaitAll()
+        }
+        visit("/")
+        out.toList()
+    }
+
+    private fun propfind(url: String, depth: String): List<NcItem> {
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop>$PROPS</d:prop></d:propfind>"""
+        val r = call(request(url).method("PROPFIND", body.toRequestBody(XML)).header("Depth", depth).build())
+        return r.use { parseItems(it.body.byteStream()) }
+    }
+
+    private fun parseItems(input: InputStream): List<NcItem> {
+        val doc = xmlFactory().newDocumentBuilder().parse(input)
+        val out = ArrayList<NcItem>()
+        val responses = doc.getElementsByTagNameNS(DAV, "response")
+        for (i in 0 until responses.length) {
+            val resp = responses.item(i) as Element
+            val href = resp.child(DAV, "href")?.textContent ?: continue
+            val prop = okProp(resp) ?: continue
+            val path = hrefToPath(href) ?: continue
+            val isDir = prop.child(DAV, "resourcetype")?.child(DAV, "collection") != null
+            out += NcItem(
+                path = if (path.length > 1) path.trimEnd('/') else path,
+                isDir = isDir,
+                size = (if (isDir) prop.text(OC, "size") else prop.text(DAV, "getcontentlength"))?.toLongOrNull() ?: 0,
+                modified = prop.text(DAV, "getlastmodified")?.let(::parseHttpDate) ?: 0,
+                mimeType = if (isDir) "inode/directory" else prop.text(DAV, "getcontenttype") ?: "application/octet-stream",
+                fileId = prop.text(OC, "fileid")?.toLongOrNull() ?: 0,
+                etag = prop.text(DAV, "getetag")?.trim('"') ?: "",
+                favorite = prop.text(OC, "favorite") == "1",
+                hasPreview = prop.text(NC, "has-preview") == "true",
+            )
+        }
+        return out
+    }
+
+    private fun hrefToPath(href: String): String? {
+        val raw = runCatching { java.net.URI(href).rawPath }.getOrNull() ?: href
+        if (!raw.startsWith(filesHrefPrefix)) return null
+        return decodePath(raw.removePrefix(filesHrefPrefix)).ifEmpty { "/" }
+    }
+
+    // ---- Changes ----
+
+    suspend fun createFolder(path: String) = withContext(Dispatchers.IO) {
+        call(request(fileUrl(path)).method("MKCOL", null).build()).close()
+    }
+
+    /** Renames or moves. Fails if something already has the new path. */
+    suspend fun move(from: String, to: String) = withContext(Dispatchers.IO) {
+        call(request(fileUrl(from)).method("MOVE", null).header("Destination", fileUrl(to)).header("Overwrite", "F").build()).close()
+    }
+
+    /** Moves to the server's trash bin (or deletes, where the trash bin is off). */
+    suspend fun delete(path: String) = withContext(Dispatchers.IO) {
+        call(request(fileUrl(path)).delete().build()).close()
+    }
+
+    suspend fun setFavorite(path: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        val body = """<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:set><d:prop><oc:favorite>${if (favorite) 1 else 0}</oc:favorite></d:prop></d:set></d:propertyupdate>"""
+        call(request(fileUrl(path)).method("PROPPATCH", body.toRequestBody(XML)).build()).close()
+    }
+
+    // ---- Reading ----
+
+    /** Opens the file from byte [start] on. The caller closes the response. */
+    fun open(path: String, start: Long = 0): Response {
+        val b = request(fileUrl(path)).get()
+        if (start > 0) b.header("Range", "bytes=$start-")
+        val r = call(b.build())
+        if (start > 0 && r.code != 206) { r.close(); throw NcException("The server can't seek in this file") }
+        return r
+    }
+
+    /** Reads [length] bytes from [offset]. */
+    suspend fun readRange(path: String, offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
+        val r = call(request(fileUrl(path)).get().header("Range", "bytes=$offset-${offset + length - 1}").build())
+        r.use { if (it.code == 206) it.body.bytes() else it.body.byteStream().use { s -> s.skipFully(offset); s.readNBytesCompat(length) } }
+    }
+
+    /** Downloads the whole file to [dest] (replacing it). [onProgress] gets 0..1. */
+    suspend fun download(path: String, dest: File, onProgress: (Float) -> Unit = {}) = withContext(Dispatchers.IO) {
+        dest.parentFile?.mkdirs()
+        val part = File(dest.parentFile, dest.name + ".part")
+        call(request(fileUrl(path)).get().build()).use { r ->
+            val total = r.body.contentLength()
+            r.body.byteStream().use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    var done = 0L
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActiveCompat()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
+        if (!part.renameTo(dest)) { dest.delete(); if (!part.renameTo(dest)) throw IOException("Couldn't save ${dest.name}") }
+    }
+
+    /** A preview image (PNG/JPEG bytes), or null if the server has none for this file. */
+    suspend fun preview(fileId: Long, size: Int): ByteArray? = withContext(Dispatchers.IO) {
+        val url = "${account.server}/index.php/core/preview?fileId=$fileId&x=$size&y=$size&a=1&forceIcon=0"
+        runCatching { http.newCall(request(url).get().build()).execute().use { if (it.isSuccessful) it.body.bytes() else null } }.getOrNull()
+    }
+
+    // ---- Uploading ----
+
+    /**
+     * Uploads [file] to [path], replacing what's there. Files over [CHUNK] go up in chunks, so
+     * there's no size limit and a dropped connection only repeats one chunk.
+     */
+    suspend fun upload(file: File, path: String, onProgress: (Float) -> Unit = {}): NcItem = withContext(Dispatchers.IO) {
+        val total = file.length()
+        val mtime = (file.lastModified() / 1000).toString()
+        if (total <= CHUNK) {
+            call(request(fileUrl(path)).put(fileBody(file, 0, total) { onProgress(it.toFloat() / total.coerceAtLeast(1)) })
+                .header("X-OC-Mtime", mtime).build()).close()
+        } else {
+            val dir = "$davRoot/uploads/${encodeSegment(account.user)}/hexcloud-${UUID.randomUUID()}"
+            val dest = fileUrl(path)
+            call(request(dir).method("MKCOL", null).header("Destination", dest).build()).close()
+            try {
+                var offset = 0L
+                var n = 1
+                while (offset < total) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActiveCompat()
+                    val len = minOf(CHUNK, total - offset)
+                    val base = offset
+                    var attempt = 0
+                    while (true) {
+                        try {
+                            call(request("$dir/${"%05d".format(n)}").put(fileBody(file, base, len) { onProgress((base + it).toFloat() / total) })
+                                .header("Destination", dest).header("OC-Total-Length", total.toString()).build()).close()
+                            break
+                        } catch (e: IOException) {
+                            if (e is NcException && e.code in 400..499 || ++attempt >= 3) throw e
+                        }
+                    }
+                    offset += len; n++
+                }
+                call(request("$dir/.file").method("MOVE", null).header("Destination", dest)
+                    .header("OC-Total-Length", total.toString()).header("X-OC-Mtime", mtime).build()).close()
+            } catch (e: Throwable) {
+                runCatching { http.newCall(request(dir).delete().build()).execute().close() }
+                throw e
+            }
+        }
+        onProgress(1f)
+        stat(path) ?: throw NcException("The upload didn't arrive")
+    }
+
+    private fun fileBody(file: File, offset: Long, length: Long, progress: (Long) -> Unit) = object : RequestBody() {
+        override fun contentType() = OCTET
+        override fun contentLength() = length
+        override fun writeTo(sink: BufferedSink) {
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(offset)
+                val buf = ByteArray(256 * 1024)
+                var left = length
+                var sent = 0L
+                while (left > 0) {
+                    val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n < 0) throw IOException("${file.name} got shorter while uploading")
+                    sink.write(buf, 0, n)
+                    left -= n; sent += n
+                    progress(sent)
+                }
+            }
+        }
+    }
+
+    // ---- Trash bin ----
+
+    suspend fun trash(): List<NcTrashItem> = withContext(Dispatchers.IO) {
+        val url = "$davRoot/trashbin/${encodeSegment(account.user)}/trash"
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop>
+<nc:trashbin-filename/><nc:trashbin-original-location/><nc:trashbin-deletion-time/><d:getcontentlength/><d:getcontenttype/><d:resourcetype/><oc:fileid/><oc:size/>
+</d:prop></d:propfind>"""
+        val r = call(request(url).method("PROPFIND", body.toRequestBody(XML)).header("Depth", "1").build())
+        val doc = r.use { xmlFactory().newDocumentBuilder().parse(it.body.byteStream()) }
+        val out = ArrayList<NcTrashItem>()
+        val responses = doc.getElementsByTagNameNS(DAV, "response")
+        for (i in 0 until responses.length) {
+            val resp = responses.item(i) as Element
+            val href = resp.child(DAV, "href")?.textContent ?: continue
+            val prop = okProp(resp) ?: continue
+            val name = prop.text(NC, "trashbin-filename") ?: continue // the trash folder itself has none
+            val isDir = prop.child(DAV, "resourcetype")?.child(DAV, "collection") != null
+            out += NcTrashItem(
+                trashName = decodePath(java.net.URI(href).rawPath.trimEnd('/').substringAfterLast('/')),
+                name = name,
+                originalPath = "/" + (prop.text(NC, "trashbin-original-location") ?: name).trimStart('/'),
+                deletedAt = (prop.text(NC, "trashbin-deletion-time")?.toLongOrNull() ?: 0) * 1000,
+                isDir = isDir,
+                size = (if (isDir) prop.text(OC, "size") else prop.text(DAV, "getcontentlength"))?.toLongOrNull() ?: 0,
+                mimeType = if (isDir) "inode/directory" else prop.text(DAV, "getcontenttype") ?: "application/octet-stream",
+                fileId = prop.text(OC, "fileid")?.toLongOrNull() ?: 0,
+            )
+        }
+        out
+    }
+
+    /** Puts a trashed item back where it was. */
+    suspend fun restore(item: NcTrashItem) = withContext(Dispatchers.IO) {
+        val user = encodeSegment(account.user)
+        call(request("$davRoot/trashbin/$user/trash/${encodeSegment(item.trashName)}").method("MOVE", null)
+            .header("Destination", "$davRoot/trashbin/$user/restore/${encodeSegment(item.trashName)}").build()).close()
+    }
+
+    suspend fun deleteForever(item: NcTrashItem) = withContext(Dispatchers.IO) {
+        call(request("$davRoot/trashbin/${encodeSegment(account.user)}/trash/${encodeSegment(item.trashName)}").delete().build()).close()
+    }
+
+    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+        call(request("$davRoot/trashbin/${encodeSegment(account.user)}/trash").delete().build()).close()
+    }
+
+    // ---- Account ----
+
+    /** The user's display name (empty if the server won't say). */
+    suspend fun displayName(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val r = call(request("${account.server}/ocs/v2.php/cloud/user?format=json").header("OCS-APIRequest", "true").get().build())
+            val o = json.parseToJsonElement(r.use { it.body.string() }).jsonObject
+            o["ocs"]!!.jsonObject["data"]!!.jsonObject["display-name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+    }
+
+    /** Signs this device out: the server forgets its app password. */
+    suspend fun revokeAppPassword() = withContext(Dispatchers.IO) {
+        runCatching { call(request("${account.server}/ocs/v2.php/core/apppassword").header("OCS-APIRequest", "true").delete().build()).close() }
+    }
+
+    companion object {
+        const val USER_AGENT = "HexCloud"
+        /** Chunk size for big uploads. */
+        const val CHUNK = 50L * 1024 * 1024
+        private const val DAV = "DAV:"
+        private const val OC = "http://owncloud.org/ns"
+        private const val NC = "http://nextcloud.org/ns"
+        private val XML = "application/xml; charset=utf-8".toMediaType()
+        private val OCTET = "application/octet-stream".toMediaType()
+        private const val PROPS = "<d:getlastmodified/><d:getcontentlength/><d:getcontenttype/><d:resourcetype/><d:getetag/>" +
+            "<oc:fileid/><oc:size/><oc:favorite/><nc:has-preview/>"
+
+        fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(300, TimeUnit.SECONDS)
+            .build()
+
+        private fun xmlFactory() = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            // No external entities from the server.
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            isExpandEntityReferences = false
+        }
+
+        private fun okProp(resp: Element): Element? {
+            val stats = resp.getElementsByTagNameNS(DAV, "propstat")
+            for (j in 0 until stats.length) {
+                val ps = stats.item(j) as Element
+                if (ps.child(DAV, "status")?.textContent?.contains(" 200 ") == true) return ps.child(DAV, "prop")
+            }
+            return null
+        }
+
+        private fun Element.child(ns: String, name: String): Element? {
+            var n = firstChild
+            while (n != null) {
+                if (n is Element && n.namespaceURI == ns && n.localName == name) return n
+                n = n.nextSibling
+            }
+            return null
+        }
+
+        private fun Element.text(ns: String, name: String) = child(ns, name)?.textContent?.takeIf { it.isNotEmpty() }
+
+        private fun parseHttpDate(s: String): Long? =
+            runCatching { SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).parse(s)?.time }.getOrNull()
+
+        /** Percent-encodes one path segment (RFC 3986 unreserved characters stay). */
+        fun encodeSegment(s: String): String {
+            val sb = StringBuilder()
+            for (b in s.toByteArray(Charsets.UTF_8)) {
+                val c = b.toInt() and 0xff
+                if (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || c == '-'.code || c == '.'.code || c == '_'.code || c == '~'.code) sb.append(c.toChar())
+                else sb.append('%').append("%02X".format(c))
+            }
+            return sb.toString()
+        }
+
+        fun encodePath(path: String) = path.split('/').joinToString("/") { encodeSegment(it) }.let { if (it.startsWith("/")) it else "/$it" }
+
+        /** Percent-decodes (a "+" stays a "+"). */
+        fun decodePath(s: String): String {
+            val out = ByteArrayOutputStream()
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '%' && i + 2 < s.length + 0 && i + 2 <= s.length - 1) {
+                    out.write(s.substring(i + 1, i + 3).toInt(16)); i += 3
+                } else { out.write(c.toString().toByteArray(Charsets.UTF_8)); i++ }
+            }
+            return out.toString("UTF-8")
+        }
+
+        private fun InputStream.skipFully(n: Long) { var left = n; while (left > 0) { val s = skip(left); if (s <= 0) { if (read() < 0) return; left-- } else left -= s } }
+        private fun InputStream.readNBytesCompat(n: Int): ByteArray {
+            val buf = ByteArray(n); var off = 0
+            while (off < n) { val r = read(buf, off, n - off); if (r < 0) break; off += r }
+            return if (off == n) buf else buf.copyOf(off)
+        }
+        private fun kotlin.coroutines.CoroutineContext.ensureActiveCompat() {
+            this[kotlinx.coroutines.Job]?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Cancelled") }
+        }
+    }
+}
