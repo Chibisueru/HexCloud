@@ -153,8 +153,11 @@ fun VideoPlayerView(
         engine.seek((st.positionMs + seconds * 1000L).coerceIn(0, st.durationMs))
         skipSide = (if (seconds < 0) -1 else 1) to System.currentTimeMillis()
     }
+    /** ↑/↓: to the next step of 5 % (98 % → 100 % → 105 %), so the keys always stop at 100 % before boosting. */
     fun volumeStep(d: Int) {
-        changeVolume(volume + d * 0.05f)
+        val pct = (volume * 100).roundToInt()
+        val next = if (d > 0) (pct / 5 + 1) * 5 else ((pct + 4) / 5 - 1) * 5
+        changeVolume(next / 100f)
         flash = "Volume ${(volume * 100).roundToInt()} %" to System.currentTimeMillis()
         lastMove = System.currentTimeMillis()
     }
