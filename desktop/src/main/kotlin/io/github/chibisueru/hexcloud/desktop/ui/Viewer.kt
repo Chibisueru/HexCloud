@@ -65,7 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -99,7 +99,7 @@ private sealed interface Load {
 }
 
 /**
- * Full-window viewer (←/→ steps through the folder). Images, videos, music, PDFs and text play
+ * Full-window viewer (←/→ steps through the folder; in a video they seek instead). Images, videos, music, PDFs and text play
  * or open right here; only other file types fall back to the system's default app.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -112,9 +112,9 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(file.id) { c.drive.markOpened(file.id) }
     fun step(d: Int) { index = (index + d).coerceIn(0, list.lastIndex) }
-    /** Space plays/pauses the video or music on screen. */
-    var toggleMedia by remember { mutableStateOf<(() -> Unit)?>(null) }
-    LaunchedEffect(file.id) { toggleMedia = null }
+    /** Keys for the video or music on screen (Space plays/pauses); true when it used the key. */
+    var mediaKeys by remember { mutableStateOf<((Key) -> Boolean)?>(null) }
+    LaunchedEffect(file.id) { mediaKeys = null }
     val fullscreen = LocalFullscreen.current
     val kind = kindOf(file.mimeType, file.name)
     // When the music player moves on to another song by itself, the viewer moves on with it
@@ -129,11 +129,11 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
 
     Surface(
         color = Color(0xF0101114),
-        modifier = Modifier.fillMaxSize().focusRequester(focus).focusable().onKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        modifier = Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (e.key != Key.Escape && mediaKeys?.invoke(e.key) == true) return@onPreviewKeyEvent true
             when (e.key) {
                 Key.Escape -> { if (fullscreen.isFullscreen()) fullscreen.set(false) else onClose(); true }
-                Key.Spacebar -> { toggleMedia?.invoke(); toggleMedia != null }
                 Key.DirectionLeft -> { step(-1); true }
                 Key.DirectionRight -> { step(1); true }
                 else -> false
@@ -156,8 +156,10 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
                 when {
                     kind == FileKind.IMAGE && canPreviewImage(file.name) -> ImageView(c, file)
                     kind == FileKind.VIDEO -> key(file.id) { VideoPlayerView(c, file, list.filter { isSubtitleFile(it.name) },
-                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, onToggleReady = { toggleMedia = it }) }
-                    kind == FileKind.AUDIO -> MusicPlayerView(c, file, list.filter { kindOf(it.mimeType, it.name) == FileKind.AUDIO }) { toggleMedia = it }
+                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, onKeysReady = { mediaKeys = it }) }
+                    kind == FileKind.AUDIO -> MusicPlayerView(c, file, list.filter { kindOf(it.mimeType, it.name) == FileKind.AUDIO }) { toggle ->
+                        mediaKeys = { k -> if (k == Key.Spacebar) { toggle(); true } else false }
+                    }
                     kind == FileKind.PDF -> PdfFileView(c, file)
                     kind == FileKind.TEXT && file.size < 5_000_000 -> TextView(c, file)
                     else -> ExternalView(c, file, kind)

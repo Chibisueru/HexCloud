@@ -198,7 +198,8 @@ class MediaEngine(
     }
 
     /** Applied to the samples as they're decoded: heard within ~0.15 s for music. */
-    fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f) }
+    /** 0 to 1, and up to [MAX_VOLUME] to boost quiet files (soft-limited so loud parts don't crackle). */
+    fun setVolume(v: Float) { volume = v.coerceIn(0f, MAX_VOLUME) }
 
     /** Switches the audio track (a stream id from [PlaybackState.audioTracks]). */
     fun selectAudioTrack(id: Int) {
@@ -600,11 +601,13 @@ class MediaEngine(
                     if (bytes.size < len) bytes = ByteArray(len)
                     outBuf.position(0).get(bytes, 0, len)
                     val v = volume
-                    if (v < 0.999f) {
+                    if (v < 0.999f || v > 1.001f) {
                         // Volume in software: works on every sound system and applies right away.
                         val gain = v * v // perceptual curve: the slider's middle sounds like half as loud
+                        val boost = v > 1f
                         for (i in 0 until len step 2) {
-                            val s = ((bytes[i].toInt() and 0xFF) or (bytes[i + 1].toInt() shl 8)) * gain
+                            var s = ((bytes[i].toInt() and 0xFF) or (bytes[i + 1].toInt() shl 8)) * gain
+                            if (boost) s = softLimit(s)
                             val si = s.toInt().coerceIn(-32768, 32767)
                             bytes[i] = si.toByte(); bytes[i + 1] = (si shr 8).toByte()
                         }
@@ -1226,7 +1229,18 @@ class MediaEngine(
         override fun close() { closed = true }
     }
 
+    /** Boosted sound: as is up to 70 % of full scale, above that bent smoothly towards full scale instead of clipping. */
+    private fun softLimit(x: Float): Float {
+        val a = kotlin.math.abs(x)
+        if (a <= KNEE) return x
+        val bent = KNEE + (32767f - KNEE) * kotlin.math.tanh((a - KNEE) / (32767f - KNEE))
+        return if (x < 0) -bent else bent
+    }
+
     companion object {
+        /** The highest volume: 2 = 200 %. */
+        const val MAX_VOLUME = 2f
+        private const val KNEE = 32767f * 0.7f
         fun isFontFile(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("ttf", "otf", "ttc", "otc")
 
         /**

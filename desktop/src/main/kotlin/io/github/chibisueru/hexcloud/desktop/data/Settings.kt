@@ -27,6 +27,8 @@ data class AppSettings(
     val keepRunning: Boolean = true,
     /** The players' volume, 0 to 1. */
     val volume: Float = 1f,
+    /** The video player's volume, 0 to 2 (above 1 boosts quiet videos). */
+    val videoVolume: Float = 1f,
     val lastSyncAt: Long = 0,
     /** When files were last opened on this computer (Recent). */
     val recent: Map<String, Long> = emptyMap(),

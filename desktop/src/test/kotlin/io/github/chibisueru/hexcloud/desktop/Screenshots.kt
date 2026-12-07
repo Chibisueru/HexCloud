@@ -61,7 +61,7 @@ fun main(args: Array<String>) {
             val scene = ImageComposeScene(1280, 720, Density(1.25f)) {
                 HexCloudTheme(0) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                        io.github.chibisueru.hexcloud.desktop.ui.VideoPlayerView(c, doc, emptyList(), source = { f.path }, onToggleReady = {})
+                        io.github.chibisueru.hexcloud.desktop.ui.VideoPlayerView(c, doc, emptyList(), source = { f.path }, onKeysReady = {})
                     }
                 }
             }

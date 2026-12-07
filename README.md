@@ -61,7 +61,10 @@ The same drive on your computer, with the same folders, favorites and trash:
   dropping the picture. **Audio tracks and subtitles** (the video's own, a subtitle file from the
   same folder or from your computer) are in the player's menu, styled ones (ASS/SSA) in their own fonts; portrait phone videos show
   upright. Images (mouse-wheel zoom), PDFs and text files open in the app too; **←/→**
-  steps through the folder, **Space** plays/pauses, double-click a video for fullscreen.
+  steps through the folder, **Space** plays/pauses. In a video, **←/→** go back or on 5 seconds and
+  **↑/↓** change the volume, which goes up to 200 % to boost quiet videos (red past 100 %);
+  double-click the left or right third of the picture to go back or on 5 seconds, the middle for
+  fullscreen. The mouse pointer hides with the controls.
 - **Music library and player**: the same Music tab as on Android, with playlists, likes, queue,
   shuffle and repeat, and a mini player at the bottom of the window that keeps playing while you browse.
 - **Keeps working when closed**: closing the window leaves the app in the tray, so uploads,
