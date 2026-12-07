@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.chibisueru.hexcloud.AppContainer
 import io.github.chibisueru.hexcloud.shared.music.ByteSource
+import io.github.chibisueru.hexcloud.shared.music.FolderCovers
 import io.github.chibisueru.hexcloud.shared.music.MusicData
 import io.github.chibisueru.hexcloud.shared.music.MusicPlatform
 import io.github.chibisueru.hexcloud.shared.music.TrackFile
@@ -27,7 +28,11 @@ class AndroidMusic(private val c: AppContainer) : MusicPlatform {
     override val files = c.dao.liveFiles().map { list ->
         list.filter { kindOf(it.mimeType, it.name) == FileKind.AUDIO }.map { TrackFile(it.id, it.folderId, it.name, it.mimeType, it.size, it.createdAt, it.starred) }
     }.distinctUntilChanged()
-    override val folders = c.dao.liveFoldersFlow().map { list -> list.map { TrackFolder(it.id, it.parentId, it.name) } }.distinctUntilChanged()
+    override val folders = combine(c.dao.liveFoldersFlow(), c.dao.liveFiles()) { list, files ->
+        val plain = list.map { TrackFolder(it.id, it.parentId, it.name) }
+        val covers = FolderCovers.pick(files.map { TrackFile(it.id, it.folderId, it.name, it.mimeType, it.size, it.createdAt, it.starred) }, plain)
+        plain.map { it.copy(cover = covers[it.id]) }
+    }.distinctUntilChanged()
     override val data get() = c.musicStore.data
     override fun change(sync: Boolean, change: (MusicData) -> MusicData) {
         c.musicStore.update(change)

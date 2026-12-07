@@ -74,7 +74,11 @@ class AppContainer(val context: Context) {
     val repository: DriveRepository = DriveRepository(context, dao, cloud, sync, transfers)
     val appLock = AppLock(scope, settings)
     /** The built-in music player (playback runs in MusicService). */
-    val music by lazy { io.github.chibisueru.hexcloud.player.Music(context) { musicStore.data.value.tags[it] } }
+    val music by lazy {
+        io.github.chibisueru.hexcloud.player.Music(context, { musicStore.data.value.tags[it] }) { id ->
+            musicCenter.coverFile(id)?.let { android.net.Uri.fromFile(it) }
+        }
+    }
     /** The music library; scans songs from when the app is first on screen. */
     val musicCenter by lazy {
         io.github.chibisueru.hexcloud.shared.music.MusicCenter(scope, io.github.chibisueru.hexcloud.player.AndroidMusic(this)).apply { start() }

@@ -258,7 +258,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                                 LibraryTab.ARTISTS -> {
                                     val list = remember(library, sort, q) { sortArtists(library.artists.filter { it.name.contains(q, true) }, sort) }
                                     Grid(state, "artists", list, { it.key }, "No artists") { a ->
-                                        Tile(center, a.songs.firstOrNull { it.tags?.cover != null } ?: a.songs.first(), Icons.Filled.Person, a.name, songCount(a.songs.size), funShape(a.key), centered = true) { state.open(LibraryPage.ArtistPage(a.key)) }
+                                        Tile(center, a.songs.firstOrNull { it.coverKey != null } ?: a.songs.first(), Icons.Filled.Person, a.name, songCount(a.songs.size), funShape(a.key), centered = true) { state.open(LibraryPage.ArtistPage(a.key)) }
                                     }
                                 }
                                 LibraryTab.PLAYLISTS -> {
@@ -319,7 +319,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                 val info = listOfNotNull(sub, songCount(everything.size), if (length > 0) clock(length) else null).joinToString(" · ")
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ state.back() }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    val art = everything.firstOrNull { it.tags?.cover != null }
+                    val art = everything.firstOrNull { it.coverKey != null }
                     if (art != null && page !is LibraryPage.FolderPage) {
                         Cover(center, art, 72.dp, if (page is LibraryPage.ArtistPage) funShape(page.key) else AlbumShape)
                     }
@@ -453,7 +453,7 @@ internal val AlbumShape = RoundedCornerShape(18)
 
 @Composable
 internal fun Cover(center: MusicCenter, song: Song?, size: Dp?, shape: Shape, icon: ImageVector = Icons.Filled.MusicNote, modifier: Modifier = Modifier, container: Color? = null) {
-    val name = song?.tags?.cover
+    val name = song?.coverKey
     var image by remember(name) { mutableStateOf<ImageBitmap?>(song?.let { center.cachedCover(it) }) }
     if (song != null && name != null) LaunchedEffect(name) { if (image == null) image = center.cover(song) }
     Box(
@@ -506,7 +506,7 @@ private fun LineRow(icon: ImageVector, name: String, sub: String?, trailing: @Co
 @Composable
 private fun PlaylistRow(center: MusicCenter, p: Playlist, songs: List<Song>, onRename: () -> Unit, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(center, songs.firstOrNull { it.tags?.cover != null }, 52.dp, funShape(p.id), Icons.AutoMirrored.Filled.PlaylistPlay)
+        Cover(center, songs.firstOrNull { it.coverKey != null }, 52.dp, funShape(p.id), Icons.AutoMirrored.Filled.PlaylistPlay)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(songCount(songs.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

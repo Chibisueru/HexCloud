@@ -292,11 +292,20 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
     }
 
     /** [song]'s cover if it's in memory already. */
-    fun cachedCover(song: Song): ImageBitmap? = song.tags?.cover?.let { synchronized(covers) { covers[it] } }
+    fun cachedCover(song: Song): ImageBitmap? = song.coverKey?.let { synchronized(covers) { covers[it] } }
 
-    /** [song]'s cover; read from the song again if another device scanned it. */
+    /** The cover picture of song [id] on this device (a small JPEG), if it's been loaded. */
+    fun coverFile(id: String): File? =
+        library.value.all[id]?.coverKey?.let { File(coverDir, "$it.jpg") }?.takeIf { it.isFile }
+
+    /**
+     * [song]'s cover: its folder's cover picture (cover.jpg…) if there is one, otherwise the one in
+     * the song, read from the song again if another device scanned it.
+     */
     suspend fun cover(song: Song): ImageBitmap? {
+        song.folderCover?.let { f -> folderCover(f)?.let { return it } }
         val name = song.tags?.cover ?: return null
+        synchronized(covers) { covers[name] }?.let { return it }
         cachedCover(song)?.let { return it }
         return withContext(Dispatchers.IO) {
             val file = File(coverDir, "$name.jpg")
@@ -305,6 +314,34 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
                 try { withTimeout(60_000) { readTags(song.id) } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
                 if (!file.exists()) synchronized(noCover) { noCover += name }
             }
+            val image = runCatching { platform.decode(file.readBytes()) }.getOrNull()
+            if (image != null) synchronized(covers) { covers[name] = image }
+            image
+        }
+    }
+
+    private suspend fun folderCover(f: TrackFile): ImageBitmap? {
+        val name = FolderCovers.key(f)
+        synchronized(covers) { covers[name] }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val file = File(coverDir, "$name.jpg")
+            if (!file.exists()) coverReads.withPermit {
+                if (file.exists() || synchronized(noCover) { name in noCover } || !canRead()) return@withPermit
+                try {
+                    val source = platform.open(f.id)
+                    val bytes = withTimeout(60_000) { source.read(0, source.size.toInt()) }
+                    val small = platform.shrink(bytes)
+                    if (small != null) {
+                        val tmp = File(coverDir, "$name.${System.nanoTime()}.tmp")
+                        tmp.writeBytes(small)
+                        if (!tmp.renameTo(file)) tmp.delete()
+                    }
+                } catch (e: CancellationException) {
+                    if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                } catch (_: Exception) {}
+                if (!file.exists()) synchronized(noCover) { noCover += name }
+            }
+            if (!file.exists()) return@withContext null
             val image = runCatching { platform.decode(file.readBytes()) }.getOrNull()
             if (image != null) synchronized(covers) { covers[name] = image }
             image

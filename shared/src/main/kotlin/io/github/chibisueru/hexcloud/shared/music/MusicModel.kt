@@ -76,10 +76,60 @@ data class SongTags(
 
 /** A music file in the drive. */
 data class TrackFile(val id: String, val folderId: String?, val name: String, val mimeType: String, val size: Long, val createdAt: Long, val starred: Boolean)
-data class TrackFolder(val id: String, val parentId: String?, val name: String)
+/** [cover]: the folder's cover picture (cover.jpg and the like), if it has one. */
+data class TrackFolder(val id: String, val parentId: String?, val name: String, val cover: TrackFile? = null)
 
-data class Song(val file: TrackFile, val tags: SongTags?, val liked: Boolean = false) {
+/**
+ * Cover pictures that sit next to the songs: cover.jpg, folder.jpg, front.jpg…, and failing those a
+ * picture with "front" or "cover" in its name ("01-YS2-FRONT.jpg", "Front cover.jpg"), also in a
+ * scans folder (Scans, Booklet, Artwork…) inside the album's folder.
+ */
+object FolderCovers {
+    private val names = listOf("cover", "folder", "front", "album", "albumart")
+    private val types = setOf("jpg", "jpeg", "png", "webp")
+    private val scanFolders = setOf("scans", "scan", "booklet", "artwork", "art", "covers", "cover", "images", "bk")
+    private val notFront = setOf("back", "rear", "inside", "inlay", "disc", "disk", "obi", "spine", "case", "tray")
+    private val separators = Regex("[^\\p{L}\\p{N}]+")
+    private const val MAX_SIZE = 20L * 1024 * 1024
+    /** Disc folders ("CD1", "Disc 2") use the album folder's cover when they have none of their own. */
+    val DISC = Regex("""(cd|dis[ck])[ ._-]*\d+.*""", RegexOption.IGNORE_CASE)
+
+    /** How good a cover [name] makes (lower is better); null for a picture that isn't one. */
+    private fun rank(name: String): Int? {
+        val base = name.substringBeforeLast('.').lowercase()
+        names.indexOf(base).takeIf { it >= 0 }?.let { return it }
+        val words = base.split(separators).toSet()
+        val front = "front" in words
+        val cover = "cover" in words
+        if (!front && !cover) return null
+        return 10 + (if (front && cover) 0 else if (front) 1 else 2) + (if (words.any { it in notFront }) 10 else 0)
+    }
+
+    /** The cover picture of each folder, by folder ID, out of [files] (any files of the drive). */
+    fun pick(files: List<TrackFile>, folders: List<TrackFolder>): Map<String, TrackFile> {
+        val byId = folders.associateBy { it.id }
+        return files.asSequence()
+            .filter { it.size in 1..MAX_SIZE && it.name.substringAfterLast('.').lowercase() in types }
+            .mapNotNull { f ->
+                val r = rank(f.name) ?: return@mapNotNull null
+                val home = f.folderId?.let { byId[it] } ?: return@mapNotNull null
+                // A picture in Scans/ stands for the album folder around it, after the album's own pictures.
+                val parent = home.parentId
+                if (home.name.lowercase() in scanFolders && parent != null) Triple(parent, f, r + 100)
+                else Triple(home.id, f, r)
+            }
+            .groupBy({ it.first }) { it }
+            .mapValues { (_, list) -> list.minWith(compareBy({ it.third }, { it.second.name })).second }
+    }
+
+    /** Names the picture in the cover cache; changes when the file does. */
+    fun key(f: TrackFile) = "f" + "${f.id}_${f.createdAt}_${f.size}".replace(Regex("[^A-Za-z0-9_]"), "_")
+}
+
+data class Song(val file: TrackFile, val tags: SongTags?, val liked: Boolean = false, val folderCover: TrackFile? = null) {
     val id get() = file.id
+    /** Names the picture shown for the song: its folder's cover picture, otherwise the one inside the song. */
+    val coverKey: String? get() = folderCover?.let { FolderCovers.key(it) } ?: tags?.cover
     val title: String = tags?.title ?: file.name.substringBeforeLast('.')
     val artist get() = tags?.artist
     val album get() = tags?.album
@@ -133,8 +183,12 @@ class Library(
 
         fun build(files: List<TrackFile>, folders: List<TrackFolder>, data: MusicData): Library {
             val liked = data.liked?.toSet()
-            val all = files.associate { it.id to Song(it, data.tags[it.id], if (liked == null) it.starred else it.id in liked) }
             val byId = folders.associateBy { it.id }
+            fun coverOf(folderId: String?): TrackFile? {
+                val f = folderId?.let { byId[it] } ?: return null
+                return f.cover ?: f.takeIf { FolderCovers.DISC.matches(it.name) }?.parentId?.let { byId[it]?.cover }
+            }
+            val all = files.associate { it.id to Song(it, data.tags[it.id], if (liked == null) it.starred else it.id in liked, coverOf(it.folderId)) }
             val roots = data.folders.filter { it == MusicData.ROOT || it in byId }
             val everything = MusicData.ROOT in roots
             val included = if (everything) emptySet() else withSubfolders(roots, folders)

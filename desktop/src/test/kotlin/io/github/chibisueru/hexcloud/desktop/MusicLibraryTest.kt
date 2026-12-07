@@ -166,6 +166,30 @@ class MusicLibraryTest {
         assertEquals(listOf("4", "A", "B", "C"), sortSongs(l.songs, SortChoice(LibrarySort.TITLE)).map { it.title })
     }
 
+    @Test fun `a folder's cover picture goes to its songs`() {
+        fun pic(id: String, name: String, folder: String, size: Long = 1000) = TrackFile(id, folder, name, "image/jpeg", size, 7, false)
+        val plain = listOf(
+            TrackFolder("a", null, "Album"), TrackFolder("d", "a", "CD 2"), TrackFolder("x", "a", "Extras"),
+            TrackFolder("b", null, "Other"), TrackFolder("n", null, "None"), TrackFolder("c", null, "Empty"),
+            TrackFolder("s", null, "Scanned"), TrackFolder("ss", "s", "Booklet"), TrackFolder("t", null, "Named"),
+        )
+        val covers = FolderCovers.pick(listOf(
+            pic("c1", "Folder.JPG", "a"), pic("c2", "cover.jpg", "a"), pic("c3", "booklet.jpg", "a"),
+            pic("c4", "front.png", "b"), pic("c5", "cover.jpg", "c", size = 0), pic("c6", "cover.txt", "c"),
+            pic("s1", "02-YS2-BOOK01.jpg", "ss"), pic("s2", "07-YS2-BACK.jpg", "ss"), pic("s3", "01-YS2-FRONT.jpg", "ss"),
+            pic("t1", "00-ost-front_back_cover.jpg", "t"), pic("t2", "00-ost-front_cover.jpg", "t"), pic("t3", "Frontrunner.jpg", "t"),
+        ), plain)
+        assertEquals(mapOf("a" to "c2", "b" to "c4", "s" to "s3", "t" to "t2"), covers.mapValues { it.value.id })
+        val dirs = plain.map { it.copy(cover = covers[it.id]) }
+        val files = listOf(track("1", "1.mp3", "a"), track("2", "2.mp3", "d"), track("3", "3.mp3", "x"), track("4", "4.mp3", "b"), track("5", "5.mp3", "n"))
+        val l = Library.build(files, dirs, MusicData(listOf(MusicData.ROOT), tags = mapOf("5" to SongTags(cover = "inside"), "4" to SongTags(cover = "inside"))))
+        assertEquals("c2", l.all["1"]!!.folderCover?.id)
+        assertEquals("c2", l.all["2"]!!.folderCover?.id) // disc folder: the album's cover
+        assertEquals(null, l.all["3"]!!.folderCover) // any other subfolder: its own
+        assertEquals(FolderCovers.key(covers["b"]!!), l.all["4"]!!.coverKey) // the folder's picture wins over the one in the file
+        assertEquals("inside", l.all["5"]!!.coverKey)
+    }
+
     @Test fun `playlists and folders merge between devices`() {
         val p = Playlist("p", "P", 1, listOf("a"))
         val base = MusicData(listOf("x"), listOf(p))

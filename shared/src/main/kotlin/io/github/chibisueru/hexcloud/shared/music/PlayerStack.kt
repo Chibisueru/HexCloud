@@ -235,7 +235,7 @@ fun PlayerStack(
 
     // The cover's colors.
     var cover by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(song?.tags?.cover, s.cover, s.currentId) { cover = song?.let { center.cover(it) } ?: s.cover }
+    LaunchedEffect(song?.coverKey, s.cover, s.currentId) { cover = song?.let { center.cover(it) } ?: s.cover }
     val prefs by center.prefs.collectAsState()
     val scheme = albumScheme(cover.takeIf { prefs.coverColors })
     val card = remember(scheme) { scheme.onPlayerCard() }
@@ -424,7 +424,8 @@ private fun Modifier.skips(
 
 @Composable
 private fun RoundCover(center: MusicCenter, s: NowPlaying, song: Song?, size: Dp) {
-    val cover = s.cover
+    // The folder's cover picture wins over the one in the file.
+    val cover = s.cover.takeIf { song?.folderCover == null }
     val bg = MaterialTheme.colorScheme.secondaryContainer
     if (cover != null) Image(cover, null, Modifier.size(size).clip(CircleShape).background(bg), contentScale = ContentScale.Crop)
     else Cover(center, song, size, CircleShape, container = bg)

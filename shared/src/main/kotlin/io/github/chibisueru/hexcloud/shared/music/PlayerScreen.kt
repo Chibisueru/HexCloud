@@ -173,7 +173,8 @@ internal fun Volume(center: MusicCenter, s: NowPlaying, modifier: Modifier) {
 /** The cover, in the shape the Albums page has. */
 @Composable
 private fun Artwork(center: MusicCenter, s: NowPlaying, song: Song?, size: Dp, container: Color? = null) {
-    val cover = s.cover
+    // The folder's cover picture wins over the one in the file.
+    val cover = s.cover.takeIf { song?.folderCover == null }
     if (cover != null) Image(cover, null, Modifier.size(size).clip(AlbumShape).background(container ?: MaterialTheme.colorScheme.secondaryContainer), contentScale = ContentScale.Crop)
     else Cover(center, song, size, AlbumShape, container = container)
 }
