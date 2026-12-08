@@ -21,8 +21,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -185,12 +183,19 @@ internal fun Player(center: MusicCenter, s: NowPlaying, sheet: PlayerSheet, modi
     val song = s.currentId?.let { library.all[it] }
     val scope = rememberCoroutineScope()
     var showSheet by remember { mutableStateOf(false) }
-    Column(modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val topBar: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ scope.launch { sheet.close() } }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.KeyboardArrowDown, "Close the player") }
             Spacer(Modifier.weight(1f))
             IconButton({ showSheet = true }, IconButtonDefaults.shapes(), enabled = song != null) { Icon(Icons.Filled.MoreVert, "More") }
         }
+    }
+    BoxWithConstraints(modifier.safeDrawingPadding()) {
+    // A phone held sideways has no height to spare: the close and menu buttons sit in the corners
+    // over the page instead of taking a row of their own.
+    val sideways = maxWidth > maxHeight && maxHeight < 600.dp
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!sideways) topBar()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val artwork: @Composable (Modifier) -> Unit = { m ->
                 // As big as the room left over allows; a bit smaller while paused.
@@ -207,8 +212,8 @@ internal fun Player(center: MusicCenter, s: NowPlaying, sheet: PlayerSheet, modi
                 horizontalArrangement = Arrangement.spacedBy(if (short) 32.dp else 48.dp, Alignment.CenterHorizontally),
             ) {
                 artwork(Modifier.weight(1f, fill = false).widthIn(max = 560.dp).fillMaxHeight())
-                // On a short screen the controls scroll rather than get cut off.
-                Column(Modifier.weight(1f, fill = false).widthIn(max = 560.dp).verticalScroll(rememberScrollState())) { PlayerControls(center, s, song) }
+                // On a short screen the controls pack tighter so they all fit without scrolling.
+                Column(Modifier.weight(1f, fill = false).widthIn(max = 560.dp)) { PlayerControls(center, s, song, compact = short) }
             } else Column(
                 Modifier.fillMaxHeight().widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -230,26 +235,41 @@ internal fun Player(center: MusicCenter, s: NowPlaying, sheet: PlayerSheet, modi
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+    if (sideways) topBar()
+    }
     if (showSheet && song != null) SongSheet(center, song, null) { showSheet = false }
 }
 
 @Composable
-private fun PlayerControls(center: MusicCenter, s: NowPlaying, song: Song?) {
+private fun PlayerControls(center: MusicCenter, s: NowPlaying, song: Song?, compact: Boolean = false) {
     val control = center.control
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             // A long title scrolls along one line instead of wrapping.
-            Text(song?.title ?: s.title.ifBlank { "—" }, style = MaterialTheme.typography.headlineMedium, maxLines = 1, modifier = Modifier.basicMarquee())
+            Text(song?.title ?: s.title.ifBlank { "—" }, style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                maxLines = 1, modifier = Modifier.basicMarquee())
             val sub = listOfNotNull(song?.artist ?: s.artist, song?.album ?: s.album).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (s.volume != null) Heart(center, song)
+        // Compact, the like button moves up beside the title.
+        if (s.volume != null || compact) Heart(center, song)
     }
     s.error?.let { Text("Can't play this file: $it", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
-    WavySeek(s, Modifier.padding(top = 16.dp)) { control.seekTo(it) }
+    WavySeek(s, Modifier.padding(top = if (compact) 4.dp else 16.dp)) { control.seekTo(it) }
     if (s.volume != null) {
         Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.Center) { Transport(center, s, small = false) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { Volume(center, s, Modifier.width(220.dp)) }
+        return
+    }
+    // Compact: one row, shuffle and repeat either side of the big buttons.
+    if (compact) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Toggle(s.shuffle, true, Icons.Filled.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off") { control.toggleShuffle() }
+            BigButton(1f, round = false, Icons.Filled.SkipPrevious, "Previous", strong = false) { control.previous() }
+            BigButton(1.5f, round = !s.playing, if (s.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.playing) "Pause" else "Play", strong = true, loading = s.buffering && !s.playing) { control.togglePlay() }
+            BigButton(1f, round = false, Icons.Filled.SkipNext, "Next", strong = false) { control.next() }
+            Toggle(s.repeat != RepeatMode.OFF, true, if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat ${s.repeat.name.lowercase()}") { control.cycleRepeat() }
+        }
         return
     }
     // Each button makes room for the one being pressed.
