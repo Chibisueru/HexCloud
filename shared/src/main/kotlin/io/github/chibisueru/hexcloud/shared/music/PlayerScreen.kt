@@ -293,7 +293,7 @@ private fun androidx.compose.foundation.layout.RowScope.BigButton(
     }
 }
 
-/** A wave while the song plays, a straight line while it doesn't; tap or drag to seek. */
+/** A low wave while the song plays, a straight line while it doesn't, with a gap where it's up to; tap or drag to seek. */
 @Composable
 private fun WavySeek(s: NowPlaying, modifier: Modifier, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
@@ -303,9 +303,8 @@ private fun WavySeek(s: NowPlaying, modifier: Modifier, onSeek: (Long) -> Unit) 
     val seek by rememberUpdatedState(onSeek)
     val value = if (dragging) dragged else fraction(s)
     fun go(f: Float) { if (now.durationMs > 0) seek((f * now.durationMs).toLong()) }
-    val thumb by animateDpAsState(if (dragging) 40.dp else 28.dp, spring(0.5f, 500f))
     Column(modifier.fillMaxWidth()) {
-        BoxWithConstraints(
+        Box(
             Modifier.fillMaxWidth().height(44.dp).onSizeChanged { width = it.width.coerceAtLeast(1) }
                 .semantics {
                     contentDescription = "Position"
@@ -321,11 +320,11 @@ private fun WavySeek(s: NowPlaying, modifier: Modifier, onSeek: (Long) -> Unit) 
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
+            // A low wave, and a clear gap between the played part and the rest instead of a thumb.
             LinearWavyProgressIndicator(
-                progress = { value }, modifier = Modifier.fillMaxWidth().height(16.dp), amplitude = { if (now.playing && !dragging) 1f else 0f },
-                stroke = wave(6.dp), trackStroke = wave(6.dp), wavelength = 36.dp,
+                progress = { value }, modifier = Modifier.fillMaxWidth().height(16.dp), amplitude = { if (now.playing && !dragging) 0.5f else 0f },
+                stroke = wave(6.dp), trackStroke = wave(6.dp), gapSize = 10.dp, wavelength = 36.dp,
             )
-            Box(Modifier.padding(start = (maxWidth - 6.dp) * value.coerceIn(0f, 1f)).size(6.dp, thumb.coerceAtLeast(0.dp)).background(MaterialTheme.colorScheme.primary, CircleShape))
         }
         Row(Modifier.fillMaxWidth()) {
             Text(clock(if (dragging) (dragged * s.durationMs).toLong() else s.positionMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
