@@ -188,7 +188,7 @@ internal fun Player(center: MusicCenter, s: NowPlaying, sheet: PlayerSheet, modi
     Column(modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ scope.launch { sheet.close() } }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.KeyboardArrowDown, "Close the player") }
-            Text("Now playing", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             IconButton({ showSheet = true }, IconButtonDefaults.shapes(), enabled = song != null) { Icon(Icons.Filled.MoreVert, "More") }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -238,7 +238,8 @@ private fun PlayerControls(center: MusicCenter, s: NowPlaying, song: Song?) {
     val control = center.control
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(song?.title ?: s.title.ifBlank { "—" }, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // A long title scrolls along one line instead of wrapping.
+            Text(song?.title ?: s.title.ifBlank { "—" }, style = MaterialTheme.typography.headlineMedium, maxLines = 1, modifier = Modifier.basicMarquee())
             val sub = listOfNotNull(song?.artist ?: s.artist, song?.album ?: s.album).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
