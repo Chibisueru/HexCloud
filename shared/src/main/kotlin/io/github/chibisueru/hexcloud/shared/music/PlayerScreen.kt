@@ -321,8 +321,11 @@ private fun WavySeek(s: NowPlaying, modifier: Modifier, onSeek: (Long) -> Unit) 
             contentAlignment = Alignment.CenterStart,
         ) {
             // A low wave, and a clear gap between the played part and the rest instead of a thumb.
+            // The played part only shows once it's longer than its round ends, so it starts with that
+            // much already filled: a dot at 0:00 instead of nothing for the first seconds.
+            val lead = with(LocalDensity.current) { 8.dp.toPx() } / width
             LinearWavyProgressIndicator(
-                progress = { value }, modifier = Modifier.fillMaxWidth().height(16.dp), amplitude = { if (now.playing && !dragging) 0.5f else 0f },
+                progress = { if (lead < 1f) lead + value * (1f - lead) else value }, modifier = Modifier.fillMaxWidth().height(16.dp), amplitude = { if (now.playing && !dragging) 0.5f else 0f },
                 stroke = wave(6.dp), trackStroke = wave(6.dp), gapSize = 10.dp, wavelength = 36.dp,
             )
         }
