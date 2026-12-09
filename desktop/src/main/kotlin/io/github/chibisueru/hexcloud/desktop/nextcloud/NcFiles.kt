@@ -40,6 +40,19 @@ class NcFiles(private val cloud: Cloud) {
         }
     }
 
+    /**
+     * The file for copying elsewhere once: the cached copy if there is one, else downloaded to
+     * [temp] (not kept in the cache, so a big folder doesn't fill it). Returns the file and
+     * whether it's [temp], for the caller to delete.
+     */
+    suspend fun fetchOnce(f: DriveFile, temp: File, onProgress: (Float) -> Unit = {}): Pair<File, Boolean> {
+        val cached = File(filesDir, "${f.messageId}-${f.createdAt}-${f.size}/${safeFileName(f.remoteId.substringAfterLast('/'))}")
+        if (cached.isFile && cached.length() == f.size) return cached to false
+        temp.parentFile?.mkdirs()
+        cloud.client.download(f.remoteId, temp, onProgress)
+        return temp to true
+    }
+
     /** A preview image for [thumbRemoteId] ("fileId-etag"), cached; null if the server has none. */
     suspend fun downloadSmall(thumbRemoteId: String): File? = withContext(Dispatchers.IO) {
         val fileId = thumbRemoteId.substringBefore('-').toLongOrNull() ?: return@withContext null

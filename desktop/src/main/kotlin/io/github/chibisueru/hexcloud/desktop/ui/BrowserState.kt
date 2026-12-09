@@ -179,17 +179,18 @@ class BrowserState(private val c: AppContainer) {
         }
     }
 
-    /** Files, and folders with everything in them. */
+    /** Files, and folders as .tar.zst archives with everything in them. */
     fun download(list: List<DriveItem>) {
         if (list.isEmpty()) return
-        val files = c.transfers.download(list.fileIds(), list.folderIds())
+        c.transfers.download(list.fileIds(), list.folderIds())
         selection = emptySet()
         val into = c.settings.current.downloadFolder.name
+        val folders = list.filterIsInstance<DriveItem.Dir>()
         message = UiMessage(when {
-            list.folderIds().isEmpty() -> "Saving ${count(list)} to $into. Progress is in Transfers."
-            files == 0 -> "Saved ${count(list)} to $into (nothing inside)"
-            else -> "Saving ${count(list)} ($files file${if (files == 1) "" else "s"}) to $into. Progress is in Transfers."
-        })
+            folders.isEmpty() -> "Saving ${count(list)} to $into."
+            list.size == 1 -> "Saving “${folders[0].name}” as ${io.github.chibisueru.hexcloud.desktop.transfer.archiveName(folders[0].name)} to $into."
+            else -> "Saving ${count(list)} to $into (folders as .tar.zst)."
+        } + " Progress is in Transfers.")
     }
 
     fun move(list: List<DriveItem>, target: String?) {

@@ -49,29 +49,45 @@ class FileManagerTest {
     }
 
     @Test
-    fun downloadsAFolderWithItsSubfolders() {
+    fun downloadsAFolderAsTarZst() {
         val out = Files.createTempDirectory("hexcloud-dl").toFile()
         c.settings.update { it.copy(downloadDir = out.path) }
         val top = c.drive.createFolder(null, "Trip")
         val sub = c.drive.createFolder(top, "Day 1")
         c.drive.createFolder(top, "Empty")
-        c.drive.addFile(DriveFile("t1", top, "map.png", "image/png", 10, 0, 1, "/Trip/map.png"))
-        c.drive.addFile(DriveFile("t2", sub, "beach.jpg", "image/jpeg", 10, 0, 2, "/Trip/Day 1/beach.jpg"))
-        c.drive.addFile(DriveFile("t3", null, "loose.txt", "text/plain", 10, 0, 3, "/loose.txt"))
+        val map = DriveFile("t1", top, "map.png", "image/png", 5, 1_000, 11, "/Trip/map.png")
+        val beach = DriveFile("t2", sub, "beach.jpg", "image/jpeg", 6, 1_000, 12, "/Trip/Day 1/beach.jpg")
+        listOf(map, beach).forEach { c.drive.addFile(it) }
+        // Already on this computer, so no server is needed.
+        fun cache(f: DriveFile, text: String) = File(AppDirs.cache, "files/${f.messageId}-${f.createdAt}-${f.size}/${f.name}").apply { parentFile.mkdirs(); writeText(text) }
+        cache(map, "hello"); cache(beach, "sunny!")
+
         c.transfers.cancelAll()
         val before = c.transfers.list.value.size
-        val queued = c.transfers.download(listOf("t3"), listOf(top))
-        assertEquals(3, queued)
-        val added = c.transfers.list.value.drop(before)
-        assertEquals(setOf("loose.txt", "map.png", "beach.jpg"), added.map { it.name }.toSet())
-        assertEquals(File(out, "Trip"), added.first { it.name == "map.png" }.destDir)
-        assertEquals(File(out, "Trip/Day 1"), added.first { it.name == "beach.jpg" }.destDir)
-        assertEquals(null, added.first { it.name == "loose.txt" }.destDir)
-        assertTrue(File(out, "Trip/Empty").isDirectory, "empty folders are made too")
-        // A second download of it gets its own folder.
         c.transfers.download(emptyList(), listOf(top))
-        assertTrue(File(out, "Trip (2)/Day 1").isDirectory)
-        c.transfers.cancelAll()
+        val t = c.transfers.list.value.drop(before).single()
+        assertEquals("Trip.tar.zst", t.name)
+        assertEquals(11L, t.size)
+        val deadline = System.currentTimeMillis() + 20_000
+        while (c.transfers.list.value.first { it.id == t.id }.active && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        val done = c.transfers.list.value.first { it.id == t.id }
+        assertEquals(io.github.chibisueru.hexcloud.desktop.transfer.TransferState.DONE, done.state, done.error)
+        assertEquals(File(out, "Trip.tar.zst"), done.savedTo)
+
+        val listed = ProcessBuilder("tar", "--zstd", "-tvf", done.savedTo!!.path).redirectErrorStream(true).start()
+        val text = listed.inputStream.bufferedReader().readText().also { listed.waitFor() }
+        assertTrue(listOf("Trip/", "Trip/Day 1/", "Trip/Empty/", "Trip/map.png", "Trip/Day 1/beach.jpg").all { it in text }, text)
+        val x = File(out, "x").apply { mkdirs() }
+        ProcessBuilder("tar", "--zstd", "-xf", done.savedTo!!.path, "-C", x.path).start().waitFor()
+        assertEquals("sunny!", File(x, "Trip/Day 1/beach.jpg").readText())
+        assertTrue(File(x, "Trip/Empty").isDirectory)
+
+        // A second one doesn't overwrite the first.
+        c.transfers.download(emptyList(), listOf(top))
+        val deadline2 = System.currentTimeMillis() + 20_000
+        while (c.transfers.list.value.any { it.active } && System.currentTimeMillis() < deadline2) Thread.sleep(50)
+        assertTrue(File(out, "Trip (2).tar.zst").isFile)
+        assertTrue(out.listFiles()!!.none { it.name.endsWith(".part") || it.name.endsWith(".download") })
         out.deleteRecursively()
     }
 

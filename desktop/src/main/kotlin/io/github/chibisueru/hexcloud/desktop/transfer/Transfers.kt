@@ -4,7 +4,6 @@ import io.github.chibisueru.hexcloud.desktop.data.Drive
 import io.github.chibisueru.hexcloud.desktop.data.DriveFile
 import io.github.chibisueru.hexcloud.desktop.data.SettingsStore
 import io.github.chibisueru.hexcloud.desktop.data.guessMimeType
-import io.github.chibisueru.hexcloud.desktop.data.safeFileName
 import io.github.chibisueru.hexcloud.desktop.data.uniqueFile
 import io.github.chibisueru.hexcloud.desktop.nextcloud.NcFiles
 import kotlinx.coroutines.CancellationException
@@ -40,8 +39,8 @@ data class Transfer(
     val fileId: String? = null,
     /** Download: where it was saved. */
     val savedTo: File? = null,
-    /** Download: the folder to save into, for files of a downloaded folder (else the download folder). */
-    val destDir: File? = null,
+    /** Download: a drive folder, saved as one .tar.zst with everything inside. */
+    val folderId: String? = null,
 ) {
     val active get() = state == TransferState.QUEUED || state == TransferState.RUNNING
 }
@@ -87,36 +86,18 @@ class Transfers(
 
     fun download(fileIds: List<String>) = download(fileIds, emptyList())
 
-    /**
-     * Queues files, and folders with everything inside them, for download. Each folder becomes a
-     * folder in the download folder ("Photos (2)" if there already is one), with its subfolders
-     * (empty ones too) recreated inside. Returns how many files were queued.
-     */
-    fun download(fileIds: List<String>, folderIds: List<String>): Int {
-        val items = fileIds.mapNotNull { drive.file(it) }.filter { it.deletedAt == null }.map {
+    /** Queues files, and folders as .tar.zst archives with their subfolders kept inside. */
+    fun download(fileIds: List<String>, folderIds: List<String>) {
+        val idx = drive.index.value
+        val files = fileIds.mapNotNull { drive.file(it) }.filter { it.deletedAt == null }.map {
             Transfer(ids.getAndIncrement(), upload = false, name = it.name, size = it.size, fileId = it.id)
-        }.toMutableList()
-        if (folderIds.isNotEmpty()) {
-            val idx = drive.index.value
-            val base = settings.current.downloadFolder.apply { mkdirs() }
-            for (id in folderIds) {
-                val root = drive.folder(id) ?: continue
-                // Made now, so a second folder of the same name gets its own.
-                val top = uniqueFile(base, safeFileName(root.name)).apply { mkdirs() }
-                val tree = drive.descendantsOf(id, idx.folders.filter { it.deletedAt == null })
-                val dirs = HashMap<String, File>()
-                fun dirOf(folderId: String): File = dirs.getOrPut(folderId) {
-                    val f = drive.folder(folderId)
-                    if (folderId == id || f == null) top else File(dirOf(f.parentId ?: id), safeFileName(f.name))
-                }
-                tree.forEach { dirOf(it).mkdirs() }
-                idx.files.filter { it.deletedAt == null && it.folderId in tree }
-                    .sortedWith(compareBy({ dirOf(it.folderId!!).path }, { it.name.lowercase() }))
-                    .forEach { items += Transfer(ids.getAndIncrement(), upload = false, name = it.name, size = it.size, fileId = it.id, destDir = dirOf(it.folderId!!)) }
-            }
         }
-        enqueue(items)
-        return items.size
+        val folders = folderIds.mapNotNull { drive.folder(it) }.map { f ->
+            val tree = drive.descendantsOf(f.id, idx.folders.filter { it.deletedAt == null })
+            val size = idx.files.filter { it.deletedAt == null && it.folderId in tree }.sumOf { it.size }
+            Transfer(ids.getAndIncrement(), upload = false, name = archiveName(f.name), size = size, folderId = f.id)
+        }
+        enqueue(files + folders)
     }
 
     private fun enqueue(items: List<Transfer>) {
@@ -161,7 +142,11 @@ class Transfers(
         set(t.id) { if (it.state == TransferState.QUEUED) it.copy(state = TransferState.RUNNING, progress = 0f) else it }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val savedTo = if (t.upload) doUpload(t) else doDownload(t)
+                val savedTo = when {
+                    t.upload -> doUpload(t)
+                    t.folderId != null -> FolderArchive.write(drive, files, t.folderId, settings.current.downloadFolder) { p -> set(t.id) { it.copy(progress = p) } }
+                    else -> doDownload(t)
+                }
                 set(t.id) { it.copy(state = TransferState.DONE, progress = 1f, savedTo = savedTo) }
             } catch (e: CancellationException) {
                 set(t.id) { it.copy(state = TransferState.CANCELLED) }
@@ -201,7 +186,7 @@ class Transfers(
         try {
             val cached = files.download(f.remoteId, priority = 16, messageId = f.messageId) { p -> set(t.id) { it.copy(progress = p * 0.97f) } }
             return withContext(Dispatchers.IO) {
-                val dir = (t.destDir ?: settings.current.downloadFolder).apply { mkdirs() }
+                val dir = settings.current.downloadFolder.apply { mkdirs() }
                 val dest = uniqueFile(dir, f.name)
                 cached.copyTo(dest)
                 dest

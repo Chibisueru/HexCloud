@@ -48,6 +48,9 @@ dependencies {
     runtimeOnly("org.slf4j:slf4j-nop:2.0.17") // (its logging goes nowhere)
     // Built-in PDF viewer.
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    // Folder downloads: a .tar.zst of the folder.
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("com.github.luben:zstd-jni:1.6.0-1")
     testImplementation(kotlin("test-junit"))
 }
 
