@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -91,13 +89,6 @@ import io.github.chibisueru.hexcloud.shared.music.PlayerSheet
 import java.awt.Dimension
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import java.awt.datatransfer.DataFlavor
-import java.awt.dnd.DnDConstants
-import java.awt.dnd.DropTarget
-import java.awt.dnd.DropTargetAdapter
-import java.awt.dnd.DropTargetDragEvent
-import java.awt.dnd.DropTargetDropEvent
-import java.awt.dnd.DropTargetEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
@@ -209,7 +200,6 @@ fun main(args: Array<String>) {
             decoration = if (tilingDesktop) WindowDecoration.Undecorated(resizerThickness = 0.dp) else WindowDecoration.SystemDefault,
         ) {
             val browser = remember { BrowserState(c) }
-            var dragging by remember { mutableStateOf(false) }
             DisposableEffect(window) {
                 window.minimumSize = Dimension(820, 560)
                 awtWindow = window
@@ -221,22 +211,6 @@ fun main(args: Array<String>) {
                     }
                 }
                 window.addWindowFocusListener(focusListener)
-                // Drop files or folders from the file manager onto the window to upload them.
-                window.dropTarget = DropTarget(window, DnDConstants.ACTION_COPY, object : DropTargetAdapter() {
-                    override fun dragEnter(e: DropTargetDragEvent) {
-                        dragging = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) && c.settings.current.isConfigured
-                    }
-                    override fun dragExit(e: DropTargetEvent) { dragging = false }
-                    override fun drop(e: DropTargetDropEvent) {
-                        dragging = false
-                        if (!c.settings.current.isConfigured) { e.rejectDrop(); return }
-                        e.acceptDrop(DnDConstants.ACTION_COPY)
-                        @Suppress("UNCHECKED_CAST")
-                        val files = runCatching { e.transferable.getTransferData(DataFlavor.javaFileListFlavor) as List<File> }.getOrNull().orEmpty()
-                        e.dropComplete(files.isNotEmpty())
-                        if (files.isNotEmpty()) upload(c, browser, files)
-                    }
-                }, true)
                 onDispose { window.removeWindowFocusListener(focusListener) }
             }
 
@@ -254,7 +228,6 @@ fun main(args: Array<String>) {
             HexCloudTheme(settings.themeMode, settings.systemAccent) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                     App(c, browser)
-                    if (dragging) DropOverlay()
                 }
                 if (askQuit) ConfirmDialog(
                     "Quit HexCloud?",
@@ -331,20 +304,6 @@ internal fun App(c: AppContainer, browser: BrowserState) {
     // Small player while music plays; click it or pull it up for the whole one.
     PlayerStack(c.musicCenter, player)
     }
-    }
-}
-
-@Composable
-private fun DropOverlay() {
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(16.dp)
-            .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Outlined.CloudUpload, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Drop to upload to the open folder", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        }
     }
 }
 

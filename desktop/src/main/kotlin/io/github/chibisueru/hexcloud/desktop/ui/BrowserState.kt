@@ -53,6 +53,44 @@ class BrowserState(private val c: AppContainer) {
 
     val searching get() = query.isNotBlank()
 
+    /** Where you were, for Back and Forward (Alt+←/→ and the mouse's side buttons). */
+    private data class Place(val folderId: String?, val special: Special?)
+    private val back = ArrayList<Place>()
+    private val forward = ArrayList<Place>()
+    var canGoBack by mutableStateOf(false)
+        private set
+    var canGoForward by mutableStateOf(false)
+        private set
+
+    /** Folders opened up in the sidebar's tree. */
+    var expanded by mutableStateOf<Set<String>>(emptySet())
+
+    private fun leave() {
+        val here = Place(folderId, special)
+        if (back.lastOrNull() != here) back += here
+        if (back.size > 100) back.removeAt(0)
+        forward.clear()
+        updateHistory()
+    }
+
+    private fun updateHistory() { canGoBack = back.isNotEmpty(); canGoForward = forward.isNotEmpty() }
+
+    private fun go(p: Place) {
+        folderId = p.folderId; special = p.special; query = ""; selection = emptySet(); anchor = null
+        if (p.special == null) c.drive.refreshFolder(p.folderId)
+        updateHistory()
+    }
+
+    fun goBack() {
+        val p = back.removeLastOrNull() ?: return
+        forward += Place(folderId, special); go(p)
+    }
+
+    fun goForward() {
+        val p = forward.removeLastOrNull() ?: return
+        back += Place(folderId, special); go(p)
+    }
+
     val sortKey: String
         get() = when {
             searching -> "special:SEARCH"
@@ -96,19 +134,23 @@ class BrowserState(private val c: AppContainer) {
     }
 
     fun openFolder(id: String?) {
+        if (id != folderId || special != null) leave()
         folderId = id; special = null; query = ""; selection = emptySet(); anchor = null
+        // Its place in the tree shows, opened up.
+        if (id != null) expanded = expanded + path(c.drive.index.value).map { it.id }
         // Files added outside Nextcloud (e.g. straight onto an external disk) show up once the server looks.
         c.drive.refreshFolder(id)
     }
 
     fun openSpecial(s: Special) {
         // (The open folder stays, to come back to.)
+        if (special != s) leave()
         special = s; query = ""; selection = emptySet(); anchor = null
         if (s == Special.TRASH) c.drive.requestSync()
     }
 
     /** Back from Favorites and such, to the folder that was open. */
-    fun showDrive() { special = null; query = ""; selection = emptySet(); anchor = null }
+    fun showDrive() { if (special != null) leave(); special = null; query = ""; selection = emptySet(); anchor = null }
 
     fun goUp(idx: DriveIndex) {
         when {
@@ -137,18 +179,30 @@ class BrowserState(private val c: AppContainer) {
         }
     }
 
+    /** Files, and folders with everything in them. */
     fun download(list: List<DriveItem>) {
-        val ids = list.fileIds()
-        if (ids.isEmpty()) return
-        c.transfers.download(ids)
+        if (list.isEmpty()) return
+        val files = c.transfers.download(list.fileIds(), list.folderIds())
         selection = emptySet()
-        message = UiMessage("Saving ${count(list.filterIsInstance<DriveItem.Doc>())} to ${c.settings.current.downloadFolder.name}. Progress is in Transfers.")
+        val into = c.settings.current.downloadFolder.name
+        message = UiMessage(when {
+            list.folderIds().isEmpty() -> "Saving ${count(list)} to $into. Progress is in Transfers."
+            files == 0 -> "Saved ${count(list)} to $into (nothing inside)"
+            else -> "Saving ${count(list)} ($files file${if (files == 1) "" else "s"}) to $into. Progress is in Transfers."
+        })
     }
 
     fun move(list: List<DriveItem>, target: String?) {
+        val names = count(list)
         val skipped = c.drive.move(list.fileIds(), list.folderIds(), target)
         selection = emptySet()
-        if (skipped > 0) message = UiMessage("Can't move a folder into itself")
+        message = if (skipped > 0) UiMessage("Can't move a folder into itself")
+        else UiMessage("Moved $names to ${target?.let { c.drive.folder(it)?.name } ?: "My Drive"}")
+    }
+
+    /** Items by ID, as dragged around the window. */
+    fun itemsById(ids: Collection<String>): List<DriveItem> = ids.mapNotNull { id ->
+        c.drive.folder(id)?.let { DriveItem.Dir(it) } ?: c.drive.file(id)?.let { DriveItem.Doc(it) }
     }
 
     fun setStarred(list: List<DriveItem>, starred: Boolean) {

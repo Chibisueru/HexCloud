@@ -73,25 +73,19 @@ class SwipePagesTest {
             ui.settle()
             state.openFolder(folder)
             ui.settle()
-            for (sp in listOf(Special.FAVORITES, Special.RECENT, Special.TRASH)) { ui.next(); assertEquals(sp, state.special) }
-            ui.next(); assertEquals(Special.TRASH, state.special, "the last page")
-            ui.back(); ui.back(); ui.back()
+            // The sidebar replaced swiping between pages: a swipe leaves the place alone.
+            ui.next(); assertEquals(null, state.special); assertEquals(folder, state.folderId)
+            // Favorites, from the sidebar (its second row).
+            ui.click(100f, 131f)
+            assertEquals(Special.FAVORITES, state.special)
+            assertEquals(3, state.items(c.drive.index.value, c.settings.current).size)
+            state.goBack(); ui.settle()
             assertEquals(null, state.special)
             assertEquals(folder, state.folderId, "back in the folder that was open")
-            // Changed some other way, the page follows.
-            state.openSpecial(Special.TRASH); ui.settle()
-            ui.back(); assertEquals(Special.RECENT, state.special)
-            state.showDrive(); ui.settle()
-            ui.next(); assertEquals(Special.FAVORITES, state.special)
-            assertEquals(3, state.items(c.drive.index.value, c.settings.current).size)
-            state.showDrive(); ui.settle()
             // The mouse wheel scrolls the list, also past its end, without changing the page.
             repeat(60) { ui.scene.sendPointerEvent(PointerEventType.Scroll, Offset(450f, 450f), scrollDelta = Offset(0f, 5f)); ui.settle(2) }
             ui.settle()
             assertEquals(null, state.special)
-            // No swiping away while selecting.
-            state.selection = setOf("s1"); ui.settle()
-            ui.next(); assertEquals(null, state.special)
         } finally { ui.scene.close() }
     }
 
