@@ -54,10 +54,11 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "io.github.chibisueru.hexcloud.desktop.MainKt"
-        // The bundled runtime comes from a downloaded Temurin JDK 21 (see settings.gradle.kts).
+        // The bundled runtime is the JetBrains Runtime 25, downloaded (see settings.gradle.kts): on
+        // Wayland it can make native Wayland windows, so drag and drop with Wayland apps works.
         javaHome = javaToolchains.launcherFor {
-            languageVersion.set(JavaLanguageVersion.of(21))
-            vendor.set(JvmVendorSpec.ADOPTIUM)
+            languageVersion.set(JavaLanguageVersion.of(25))
+            vendor.set(JvmVendorSpec.JETBRAINS)
         }.get().metadata.installationPath.asFile.absolutePath
         jvmArgs += listOf(
             "-Xmx1g",

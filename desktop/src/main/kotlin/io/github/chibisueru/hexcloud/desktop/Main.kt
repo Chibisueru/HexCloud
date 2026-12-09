@@ -1,5 +1,7 @@
 package io.github.chibisueru.hexcloud.desktop
 
+import io.github.chibisueru.hexcloud.desktop.ui.FullscreenControl
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import io.github.chibisueru.hexcloud.shared.ui.SettingsState
 import io.github.chibisueru.hexcloud.shared.music.bottomSpace
 import io.github.chibisueru.hexcloud.shared.music.PlayerStack
@@ -105,6 +107,8 @@ enum class Tab(val label: String, val selectedIcon: ImageVector, val icon: Image
 fun main(args: Array<String>) {
     // `HexCloud --selftest-media <file or URL>`: checks the built-in player decodes it (muted).
     if (args.firstOrNull() == "--selftest-media") return mediaSelfTest(args.drop(1))
+    // Before anything touches AWT: it picks its toolkit once.
+    val wayland = chooseWayland()
     AppDirs.ensure()
     // Asked to come (back) on screen: by the tray icon, or by the app being started again.
     val show = Channel<Unit>(Channel.CONFLATED)
@@ -142,6 +146,7 @@ fun main(args: Array<String>) {
         fun showWindow() {
             visible = true
             windowState.isMinimized = false
+            (awtWindow as? java.awt.Frame)?.takeIf { wayland }?.let { it.extendedState = it.extendedState and java.awt.Frame.ICONIFIED.inv() }
             awtWindow?.run { toFront(); requestFocus() }
         }
         fun requestQuit() {
@@ -151,9 +156,14 @@ fun main(args: Array<String>) {
             if (!c.settings.current.keepRunning) return requestQuit()
             c.video?.pause()
             if (windowState.placement == WindowPlacement.Fullscreen) windowState.placement = WindowPlacement.Floating
+            if (wayland) awtWindow?.graphicsConfiguration?.device?.let { if (it.fullScreenWindow == awtWindow) it.fullScreenWindow = null }
             val inTray = awtTray || linuxTrayShown == true
             // Without a tray icon, stay in the taskbar where the desktop has one to minimize to.
-            if (!inTray && canMinimize()) { windowState.isMinimized = true; return }
+            if (!inTray && canMinimize()) {
+                if (wayland) (awtWindow as? java.awt.Frame)?.let { it.extendedState = it.extendedState or java.awt.Frame.ICONIFIED }
+                else windowState.isMinimized = true
+                return
+            }
             visible = false
             if (!explained) {
                 explained = true
@@ -181,17 +191,55 @@ fun main(args: Array<String>) {
             },
         )
 
-        Window(
+        /** What the window shows; [fullscreen] switches it in and out of full screen. */
+        val content: @Composable (FullscreenControl) -> Unit = { fullscreen ->
+            val browser = remember { BrowserState(c) }
+            androidx.compose.runtime.CompositionLocalProvider(io.github.chibisueru.hexcloud.desktop.ui.LocalFullscreen provides fullscreen,
+                io.github.chibisueru.hexcloud.desktop.ui.LocalQuit provides { requestQuit() }) {
+                HexCloudTheme(settings.themeMode, settings.systemAccent) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        App(c, browser)
+                    }
+                    if (askQuit) ConfirmDialog(
+                        "Quit HexCloud?",
+                        "${c.transfers.activeCount} transfer(s) are still running and will be cancelled.",
+                        "Quit", { askQuit = false },
+                    ) { exitApplication() }
+                }
+            }
+        }
+        val keys = { e: androidx.compose.ui.input.key.KeyEvent ->
+            when {
+                e.type != KeyEventType.KeyDown -> false
+                e.isCtrlPressed && e.key == Key.Q -> { requestQuit(); true }
+                e.key == Key.Escape -> io.github.chibisueru.hexcloud.desktop.ui.EscapeStack.goBack()
+                else -> false
+            }
+        }
+        fun attach(window: java.awt.Window) {
+            window.minimumSize = Dimension(820, 560)
+            awtWindow = window
+            Pickers.owner = window as? java.awt.Frame
+            window.addWindowFocusListener(object : WindowAdapter() {
+                override fun windowGainedFocus(e: WindowEvent?) {
+                    c.refreshSoon()
+                    c.scope.launch { io.github.chibisueru.hexcloud.desktop.ui.SystemLookWatcher.refresh() }
+                }
+            })
+        }
+
+        if (wayland) WaylandWindow(
+            visible = visible,
+            undecorated = tilingDesktop,
+            icon = iconBytes?.let { runCatching { javax.imageio.ImageIO.read(it.inputStream()) }.getOrNull() },
+            onCloseRequest = { close() },
+            onPreviewKeyEvent = keys,
+            onCreated = ::attach,
+            content = content,
+        ) else Window(
             onCloseRequest = { close() },
             visible = visible,
-            onPreviewKeyEvent = { e ->
-                when {
-                    e.type != KeyEventType.KeyDown -> false
-                    e.isCtrlPressed && e.key == Key.Q -> { requestQuit(); true }
-                    e.key == Key.Escape -> io.github.chibisueru.hexcloud.desktop.ui.EscapeStack.goBack()
-                    else -> false
-                }
-            },
+            onPreviewKeyEvent = keys,
             title = "HexCloud",
             icon = icon,
             state = windowState,
@@ -199,45 +247,82 @@ fun main(args: Array<String>) {
             // ignored the size they gave it, or put its own back. (They draw no title bars here either.)
             decoration = if (tilingDesktop) WindowDecoration.Undecorated(resizerThickness = 0.dp) else WindowDecoration.SystemDefault,
         ) {
-            val browser = remember { BrowserState(c) }
-            DisposableEffect(window) {
-                window.minimumSize = Dimension(820, 560)
-                awtWindow = window
-                Pickers.owner = window
-                val focusListener = object : WindowAdapter() {
-                    override fun windowGainedFocus(e: WindowEvent?) {
-                        c.refreshSoon()
-                        c.scope.launch { io.github.chibisueru.hexcloud.desktop.ui.SystemLookWatcher.refresh() }
-                    }
-                }
-                window.addWindowFocusListener(focusListener)
-                onDispose { window.removeWindowFocusListener(focusListener) }
-            }
-
+            DisposableEffect(window) { attach(window); onDispose {} }
             val fullscreenControl = remember(windowState) {
-                io.github.chibisueru.hexcloud.desktop.ui.FullscreenControl(
-                    isFullscreen = { windowState.placement == androidx.compose.ui.window.WindowPlacement.Fullscreen },
-                    set = { on ->
-                        windowState.placement = if (on) androidx.compose.ui.window.WindowPlacement.Fullscreen
-                        else androidx.compose.ui.window.WindowPlacement.Floating
-                    },
+                FullscreenControl(
+                    isFullscreen = { windowState.placement == WindowPlacement.Fullscreen },
+                    set = { on -> windowState.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Floating },
                 )
             }
-            androidx.compose.runtime.CompositionLocalProvider(io.github.chibisueru.hexcloud.desktop.ui.LocalFullscreen provides fullscreenControl,
-                io.github.chibisueru.hexcloud.desktop.ui.LocalQuit provides { requestQuit() }) {
-            HexCloudTheme(settings.themeMode, settings.systemAccent) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                    App(c, browser)
-                }
-                if (askQuit) ConfirmDialog(
-                    "Quit HexCloud?",
-                    "${c.transfers.activeCount} transfer(s) are still running and will be cancelled.",
-                    "Quit", { askQuit = false },
-                ) { exitApplication() }
-            }
-            }
+            content(fullscreenControl)
         }
     }
+}
+
+/**
+ * On Wayland, with the JetBrains Runtime, windows are native Wayland windows, so files can be
+ * dragged in from (and out to) Wayland apps; XWayland bridges don't always pass drags on.
+ * HEXCLOUD_X11=1 keeps the X11 window.
+ */
+private fun chooseWayland(): Boolean {
+    if (AppDirs.isWindows || AppDirs.isMac) return false
+    // (The JetBrains Runtime sets it to XToolkit by default, so only an explicit Wayland choice counts.)
+    val wayland = System.getProperty("awt.toolkit.name") == "WLToolkit" ||
+        !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() && System.getenv("HEXCLOUD_X11") != "1" &&
+        runCatching { Class.forName("sun.awt.wl.WLToolkit", false, ClassLoader.getSystemClassLoader()) }.isSuccess
+    if (wayland) {
+        System.setProperty("awt.toolkit.name", "WLToolkit")
+        // Matches hex-cloud.desktop, for the dock's icon and name (like WM_CLASS on X11).
+        if (System.getProperty("awt.app.id") == null) System.setProperty("awt.app.id", "hex-cloud")
+    }
+    return wayland
+}
+
+/**
+ * The window on Wayland: a Swing frame with Compose drawing through Swing, as Compose's own
+ * window needs X11 to draw into.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun WaylandWindow(
+    visible: Boolean,
+    undecorated: Boolean,
+    icon: java.awt.Image?,
+    onCloseRequest: () -> Unit,
+    onPreviewKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean,
+    onCreated: (java.awt.Window) -> Unit,
+    content: @Composable (FullscreenControl) -> Unit,
+) {
+    val latestContent by androidx.compose.runtime.rememberUpdatedState(content)
+    val latestKeys by androidx.compose.runtime.rememberUpdatedState(onPreviewKeyEvent)
+    val latestClose by androidx.compose.runtime.rememberUpdatedState(onCloseRequest)
+    androidx.compose.ui.window.AwtWindow(
+        visible = visible,
+        create = {
+            javax.swing.JFrame("HexCloud").apply {
+                val frame = this
+                defaultCloseOperation = javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE
+                isUndecorated = undecorated
+                icon?.let { iconImage = it }
+                setSize(1180, 780)
+                addWindowListener(object : WindowAdapter() {
+                    override fun windowClosing(e: WindowEvent?) = latestClose()
+                })
+                var full by mutableStateOf(false)
+                val fullscreen = FullscreenControl(
+                    isFullscreen = { full },
+                    set = { on -> full = on; frame.graphicsConfiguration?.device?.fullScreenWindow = if (on) frame else null },
+                )
+                val panel = androidx.compose.ui.awt.ComposePanel(renderSettings = androidx.compose.ui.awt.RenderSettings.SwingGraphics())
+                panel.setContent {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().onPreviewKeyEvent { latestKeys(it) }) { latestContent(fullscreen) }
+                }
+                contentPane.add(panel)
+                onCreated(frame)
+            }
+        },
+        dispose = { it.dispose() },
+    )
 }
 
 @Composable
