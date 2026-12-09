@@ -909,13 +909,14 @@ private fun GridCell(
         Column {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1.25f).padding(8.dp).clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    // Folders are just a big folder, without a tile behind them.
+                    .then(if (item is DriveItem.Dir) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)),
                 contentAlignment = Alignment.Center,
             ) {
                 val thumb = (item as? DriveItem.Doc)?.let { thumbnailOf(c.files, it.file) }
                 when {
                     thumb != null -> Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    item is DriveItem.Dir -> ShapedIcon(Icons.Filled.Folder, MaterialShapes.Cookie6Sided, 72.dp, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                    item is DriveItem.Dir -> Icon(Icons.Filled.Folder, null, Modifier.fillMaxSize(0.92f), tint = MaterialTheme.colorScheme.primary)
                     item is DriveItem.Doc -> ShapedIcon(iconFor(item.file), MaterialShapes.Cookie4Sided, 64.dp, kindColor(item.file).copy(alpha = 0.16f), kindColor(item.file))
                 }
                 if (item.starred) Icon(Icons.Filled.Star, "Favorite", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp),
