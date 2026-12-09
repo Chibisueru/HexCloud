@@ -64,7 +64,10 @@ fun HexCloudTheme(themeMode: Int, systemAccent: Boolean = true, content: @Compos
     val scheme = remember(accent, palette, dark) {
         palette?.let { schemeFromPalette(it, dark) } ?: accent?.let { schemeFrom(it, dark) } ?: if (dark) DarkColors else LightColors
     }
-    ExpressiveTheme(scheme, content)
+    ExpressiveTheme(scheme) {
+        // Right-click menus in the theme too.
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalContextMenuRepresentation provides ThemedContextMenu, content = content)
+    }
 }
 
 /**
