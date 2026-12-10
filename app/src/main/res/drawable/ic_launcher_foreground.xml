@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The storage cube (design/icon-concepts/04-cube.svg), sized for the adaptive icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group android:translateX="30" android:translateY="30">
-        <path
-            android:fillColor="#1F5FBF"
-            android:pathData="M38.7,20.1C37.3,13.2 31.3,8 24,8c-5.8,0 -10.8,3.3 -13.3,8.1C4.7,16.7 0,21.8 0,28c0,6.6 5.4,12 12,12h26c5.5,0 10,-4.5 10,-10C48,24.7 43.9,20.5 38.7,20.1z" />
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M28,26v8h-8v-8h-6l10,-10 10,10z" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.13" android:scaleY="1.13">
+        <path android:fillColor="#3730A3" android:strokeColor="#3730A3" android:strokeWidth="2.40" android:strokeLineJoin="round" android:pathData="M29.32,39.75 L54.00,54.00 L54.00,82.50 L29.32,68.25 Z" />
+        <path android:fillColor="#4F46E5" android:strokeColor="#4F46E5" android:strokeWidth="2.40" android:strokeLineJoin="round" android:pathData="M54.00,54.00 L78.68,39.75 L78.68,68.25 L54.00,82.50 Z" />
+        <path android:fillColor="#818CF8" android:strokeColor="#818CF8" android:strokeWidth="2.40" android:strokeLineJoin="round" android:pathData="M29.32,39.75 L54.00,25.50 L78.68,39.75 L54.00,54.00 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M50.58,40.33 L49.90,40.67 L49.14,40.94 L48.31,41.13 L47.44,41.25 L46.55,41.29 L45.66,41.25 L44.79,41.13 L43.96,40.94 L43.20,40.67 L42.52,40.33 L41.94,39.94 L41.48,39.50 L41.13,39.02 L40.93,38.52 L40.86,38.01 L40.93,37.49 L41.13,36.99 L41.48,36.51 L41.94,36.07 L42.52,35.68 L43.20,35.35 L43.96,35.08 L44.79,34.88 L45.66,34.76 L46.55,34.72 L47.44,34.76 L48.31,34.88 L49.14,35.08 L49.90,35.35 L50.58,35.68 L51.16,36.07 L51.62,36.51 L51.97,36.99 L52.18,37.49 L52.25,38.01 L52.18,38.52 L51.97,39.02 L51.62,39.50 L51.16,39.94 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M60.64,42.89 L59.69,43.36 L58.63,43.74 L57.47,44.01 L56.25,44.18 L55.01,44.24 L53.76,44.18 L52.54,44.01 L51.39,43.74 L50.32,43.36 L49.37,42.89 L48.56,42.34 L47.90,41.72 L47.42,41.06 L47.13,40.35 L47.03,39.63 L47.13,38.91 L47.42,38.21 L47.90,37.54 L48.56,36.93 L49.37,36.38 L50.32,35.91 L51.39,35.53 L52.54,35.26 L53.76,35.09 L55.01,35.03 L56.25,35.09 L57.47,35.26 L58.63,35.53 L59.69,35.91 L60.64,36.38 L61.46,36.93 L62.11,37.54 L62.59,38.21 L62.88,38.91 L62.98,39.63 L62.88,40.35 L62.59,41.06 L62.11,41.72 L61.46,42.34 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M60.64,46.61 L60.03,46.91 L59.35,47.15 L58.60,47.33 L57.82,47.44 L57.02,47.48 L56.22,47.44 L55.44,47.33 L54.69,47.15 L54.01,46.91 L53.40,46.61 L52.87,46.26 L52.45,45.86 L52.15,45.43 L51.96,44.98 L51.89,44.52 L51.96,44.05 L52.15,43.60 L52.45,43.17 L52.87,42.78 L53.40,42.42 L54.01,42.12 L54.69,41.88 L55.44,41.70 L56.22,41.59 L57.02,41.56 L57.82,41.59 L58.60,41.70 L59.35,41.88 L60.03,42.12 L60.64,42.42 L61.17,42.78 L61.59,43.17 L61.89,43.60 L62.08,44.05 L62.15,44.52 L62.08,44.98 L61.89,45.43 L61.59,45.86 L61.17,46.26 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M46.55,38.01 L57.42,44.28 L53.40,46.61 L42.52,40.33 Z" />
     </group>
 </vector>
