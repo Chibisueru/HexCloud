@@ -50,11 +50,23 @@ class StreamServer(private val cloud: Cloud) {
         }
 
         override fun read(pos: Long, buf: ByteArray, max: Int): Int {
-            if (input == null || pos != at) reopen(pos)
-            val n = input!!.read(buf, 0, max)
-            if (n < 0) throw IOException("The server ended the file early at $pos")
-            at += n
-            return n
+            // A connection that drops (the server or a proxy closing it, often while the player sat
+            // paused with enough buffered) is picked up again from the same byte, instead of the
+            // file seeming to end there, which made the music skip to the next song.
+            var attempt = 0
+            while (true) {
+                try {
+                    if (input == null || pos != at) reopen(pos)
+                    val n = input!!.read(buf, 0, max)
+                    if (n < 0) throw IOException("The server ended the file early at $pos")
+                    at += n
+                    return n
+                } catch (e: IOException) {
+                    close()
+                    if (++attempt > 4) throw e
+                    Thread.sleep(300L * attempt)
+                }
+            }
         }
 
         override fun close() {

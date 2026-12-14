@@ -114,6 +114,12 @@ class MediaEngine(
     private var rebuffer = false
     private var ended = false
     private var eof = false
+    /** Each stream's last packet handed on (µs), so a read that broke off can carry on after it. */
+    private val lastPushedUs = HashMap<Int, Long>()
+    /** Reads that broke off before the end and were picked up again, in a row. */
+    private var resumes = 0
+    /** Just after picking a read up again: per stream, packets up to here were handed on already. */
+    private val skipUpTo = HashMap<Int, Long>()
     private var seekRequestUs = -1L
     private var pendingAudio: Int? = null
     private var pendingSubtitle: Int? = null
@@ -358,6 +364,7 @@ class MediaEngine(
                         frames.forEach { recycle(it.bitmap) }; frames.clear()
                         cues = ArrayList()
                         eof = false; ended = false; videoDrained = false; audioDone = false
+                        lastPushedUs.clear(); skipUpTo.clear(); resumes = 0
                         startUs = seekUs
                         buffering = true; rebuffer = false
                         audioClockValid = false
@@ -370,10 +377,24 @@ class MediaEngine(
                 val r = av_read_frame(f, pkt)
                 if (r < 0) {
                     if (closed) break
-                    // End of the file, or the stream broke off: play out what's buffered.
+                    // The stream broke off well before the end (a dropped connection reads like the
+                    // end of the file): go back to where it stopped and carry on, rather than ending
+                    // the track early. Packets already handed on are skipped (see [push]).
+                    val durationUs = f.duration().takeIf { it != AV_NOPTS_VALUE } ?: 0L
+                    val readUs = lastPushedUs.values.maxOrNull() ?: -1L
+                    if (!eof && durationUs > 0 && readUs >= 0 && readUs < durationUs - 2_000_000 && resumes < 5) {
+                        resumes++
+                        Thread.sleep(400L * resumes)
+                        if (closed) break
+                        skipUpTo.clear(); skipUpTo.putAll(lastPushedUs)
+                        av_seek_frame(f, -1, readUs + startTimeUs, AVSEEK_FLAG_BACKWARD)
+                        continue
+                    }
+                    // End of the file: play out what's buffered.
                     synchronized(lock) { eof = true; lock.notifyAll() }
                     continue
                 }
+                resumes = 0
                 val si = pkt.stream_index()
                 when {
                     si == videoIndex && hasVideo -> push(videoPackets, pkt, si)
@@ -412,6 +433,12 @@ class MediaEngine(
         av_packet_move_ref(p, pkt)
         val ts = p.pts().takeIf { it != AV_NOPTS_VALUE } ?: p.dts()
         val us = if (ts == AV_NOPTS_VALUE) -1 else toUs(ts, streams[si]) - startTimeUs
+        // After picking a broken-off read up again: what was already handed on isn't played twice.
+        skipUpTo[si]?.let { upTo ->
+            if (us in 0..upTo) { av_packet_free(p); return }
+            skipUpTo.remove(si)
+        }
+        if (us >= 0 && us > (lastPushedUs[si] ?: -1L)) lastPushedUs[si] = us
         synchronized(lock) { q.add(p, us); lock.notifyAll() }
     }
 

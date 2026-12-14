@@ -146,7 +146,6 @@ fun main(args: Array<String>) {
         val windowState = rememberWindowState(size = DpSize(1180.dp, 780.dp))
         var visible by remember { mutableStateOf(true) }
         var awtWindow by remember { mutableStateOf<java.awt.Window?>(null) }
-        var explained by remember { mutableStateOf(false) }
         val linuxTrayShown = linuxTray?.shown?.collectAsState()?.value
         // The X11 or Windows tray, where that's what there is.
         val awtTray = isTraySupported && (linuxTray == null || linuxTrayShown == false)
@@ -174,12 +173,6 @@ fun main(args: Array<String>) {
                 return
             }
             visible = false
-            if (!explained) {
-                explained = true
-                val text = if (inTray) "Transfers and music go on. Quit from the tray icon." else "Transfers and music go on. Start the app again to see it; quit with Ctrl+Q."
-                if (awtTray) trayState.sendNotification(Notification("HexCloud is still running", text))
-                else linuxTray?.notify("HexCloud is still running", text)
-            }
         }
         LaunchedEffect(Unit) { for (x in show) showWindow() }
         LaunchedEffect(Unit) { for (x in quit) requestQuit() }
