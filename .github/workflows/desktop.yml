@@ -55,7 +55,11 @@ jobs:
       - uses: actions/download-artifact@v6
         with: { name: libass, path: desktop/native }
       - name: Install packaging tools
-        run: sudo apt-get update && sudo apt-get install -y rpm ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y rpm ffmpeg fontconfig
+          # A fresh runner has no font cache yet: building it on the first styled subtitle takes
+          # longer than the subtitle tests wait (a desktop has one already).
+          fc-cache -f
       - name: Build app image
         run: |
           desktop/make-media-samples.sh
