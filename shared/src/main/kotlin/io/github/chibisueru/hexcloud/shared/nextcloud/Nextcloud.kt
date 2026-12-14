@@ -129,6 +129,12 @@ class NcLogin(private val http: OkHttpClient = Nextcloud.defaultHttp()) {
 }
 
 /** WebDAV and OCS calls for one account. All calls block; the suspend ones move to the IO dispatcher. */
+/** See [Nextcloud.quota]. */
+data class NcQuota(val used: Long, val free: Long, val limited: Boolean) {
+    val total get() = used + free
+    val fraction get() = if (total > 0) used.toFloat() / total else 0f
+}
+
 class Nextcloud(val account: NcAccount, private val http: OkHttpClient = defaultHttp()) {
     private val auth = Credentials.basic(account.user, account.appPassword, Charsets.UTF_8)
     private val davRoot = "${account.server}/remote.php/dav"
@@ -432,6 +438,23 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
             val o = json.parseToJsonElement(r.use { it.body.string() }).jsonObject
             o["ocs"]!!.jsonObject["data"]!!.jsonObject["display-name"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }.getOrDefault("")
+    }
+
+    /**
+     * How much room the account has on the server: [used] by its own files and [free] left.
+     * [limited] false: no quota is set, so [free] is what's left on the server's disk.
+     * Null if the server won't say.
+     */
+    suspend fun quota(): NcQuota? = withContext(Dispatchers.IO) {
+        runCatching {
+            val r = call(request("${account.server}/ocs/v2.php/cloud/user?format=json").header("OCS-APIRequest", "true").get().build())
+            val o = json.parseToJsonElement(r.use { it.body.string() }).jsonObject
+            val q = o["ocs"]!!.jsonObject["data"]!!.jsonObject["quota"]!!.jsonObject
+            fun n(k: String) = q[k]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()
+            val used = n("used") ?: 0L
+            val free = n("free") ?: return@runCatching null
+            NcQuota(used = used, free = free.coerceAtLeast(0), limited = (n("quota") ?: -3L) >= 0)
+        }.getOrNull()
     }
 
     /** Signs this device out: the server forgets its app password. */

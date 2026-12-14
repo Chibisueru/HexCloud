@@ -1,5 +1,8 @@
 package io.github.chibisueru.hexcloud.ui.settings
 
+import io.github.chibisueru.hexcloud.container
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -207,6 +210,7 @@ fun SettingsScreen(state: SettingsState, onSignedOut: () -> Unit) {
 
     val biometricAvailable = remember { canUseBiometrics(context) }
     val timeouts = listOf(LockTimeout.IMMEDIATELY to "Immediately", LockTimeout.ONE_MINUTE to "1 min", LockTimeout.FIVE_MINUTES to "5 min")
+    val quota = io.github.chibisueru.hexcloud.shared.ui.rememberQuota { runCatching { context.container.cloud.client }.getOrNull() }
     val pages = listOf(
         SettingPage("Look", listOf(
             SettingGroup("Colors", listOf(
@@ -255,7 +259,11 @@ fun SettingsScreen(state: SettingsState, onSignedOut: () -> Unit) {
         SettingPage("Account", listOf(
             SettingGroup("Nextcloud", listOf(
                 SettingRow(Icons.Default.AccountCircle, settings.accountName.ifBlank { settings.user.ifBlank { "Nextcloud account" } }, "${settings.user} on ${settings.server.removePrefix("https://")}"),
-                SettingRow(Icons.Default.Storage, "${formatSize(total)} used", "$count file${if (count == 1) "" else "s"} on your server"),
+                SettingRow(
+                    Icons.Default.Storage, quota?.let { io.github.chibisueru.hexcloud.shared.ui.storageText(it) } ?: "Checking free space…",
+                    "$count file${if (count == 1) "" else "s"} · ${formatSize(total)} in your drive",
+                    below = quota?.takeIf { it.limited }?.let { q -> { io.github.chibisueru.hexcloud.shared.ui.StorageBar(q, androidx.compose.ui.Modifier.padding(top = 10.dp)) } },
+                ),
             )),
             SettingGroup("Sync", listOf(
                 SettingRow(Icons.Default.CloudSync, "Reload from the server", when (val st = sync) {

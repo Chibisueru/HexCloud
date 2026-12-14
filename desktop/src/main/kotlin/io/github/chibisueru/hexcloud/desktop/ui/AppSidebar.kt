@@ -105,7 +105,7 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
         Gap()
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 24.dp + io.github.chibisueru.hexcloud.shared.music.LocalBottomSpace.current)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
                 // ---- 2. Pinned folders ----
                 item(key = "pinned-title") { SectionTitle("Pinned") }
                 items(pinned, key = { "pin-" + it.id }) { f ->
@@ -170,6 +170,13 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
             }
             VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         }
+        // ---- Space left on the server, always in view ----
+        val quota = io.github.chibisueru.hexcloud.shared.ui.rememberQuota { runCatching { c.cloud.client }.getOrNull() }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        io.github.chibisueru.hexcloud.shared.ui.StorageMeter(
+            quota,
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp + io.github.chibisueru.hexcloud.shared.music.LocalBottomSpace.current),
+        )
     }
 }
 

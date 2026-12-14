@@ -1,5 +1,6 @@
 package io.github.chibisueru.hexcloud.desktop.ui
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material3.SnackbarHostState
@@ -73,6 +74,7 @@ fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Uni
         is SyncState.Failed -> "Last attempt failed: ${st.message}"
         SyncState.Idle -> if (s.lastSyncAt > 0) "Up to date as of " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not loaded yet"
     }
+    val quota = io.github.chibisueru.hexcloud.shared.ui.rememberQuota { runCatching { c.cloud.client }.getOrNull() }
     val pages = listOf(
         SettingPage("Look", listOf(
             SettingGroup("Colors", listOf(
@@ -117,7 +119,11 @@ fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Uni
         SettingPage("Account", listOf(
             SettingGroup("Nextcloud", listOf(
                 SettingRow(Icons.Filled.AccountCircle, s.accountName.ifBlank { s.user.ifBlank { "Nextcloud account" } }, "${s.user} on ${s.server.removePrefix("https://")}") { openUrl(s.server) },
-                SettingRow(Icons.Filled.Storage, "${live.size} files · ${formatSize(live.sumOf { it.size })}", "Stored on your server. Open the web interface for sharing and more."),
+                SettingRow(
+                    Icons.Filled.Storage, quota?.let { io.github.chibisueru.hexcloud.shared.ui.storageText(it) } ?: "Checking free space…",
+                    "${live.size} files · ${formatSize(live.sumOf { it.size })} in your drive. Open the web interface for sharing and more.",
+                    below = quota?.takeIf { it.limited }?.let { q -> { io.github.chibisueru.hexcloud.shared.ui.StorageBar(q, androidx.compose.ui.Modifier.padding(top = 10.dp)) } },
+                ) { openUrl(s.server) },
             )),
             SettingGroup("Sync", listOf(
                 SettingRow(Icons.Filled.CloudSync, "Reload from the server", "${syncText.removeSuffix("…")}${if (syncText.endsWith("…")) "…" else "."} Changes made elsewhere show up by themselves within a minute.", enabled = !busy, error = sync is SyncState.Failed) {
