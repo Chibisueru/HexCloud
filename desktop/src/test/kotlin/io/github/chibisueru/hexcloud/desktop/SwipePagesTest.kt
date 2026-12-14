@@ -155,7 +155,13 @@ class SwipePagesTest {
     @Test fun `removing one error`() {
         assumeTrue(System.getProperty("hexcloud.home") != null)
         AppDirs.ensure()
+        // A server that takes the connection and never answers, so the third download is surely
+        // still waiting or running when it's checked (without one it can fail at once).
+        val silent = java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())
+        val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+        Thread { runCatching { while (true) held += silent.accept() } }.apply { isDaemon = true; start() }
         val c = AppContainer()
+        c.cloud.signIn(io.github.chibisueru.hexcloud.shared.nextcloud.NcAccount("http://127.0.0.1:${silent.localPort}", "test", "x"))
         listOf("r1", "r2", "r3").forEach { c.drive.addFile(DriveFile(it, null, it, "a/b", 1, 0, 1, "r")) }
         c.transfers.download(listOf("r1", "r2", "r3"))
         val ids = c.transfers.list.value.map { it.id }
@@ -165,6 +171,9 @@ class SwipePagesTest {
         assertEquals(listOf(ids[1], ids[2]), c.transfers.list.value.map { it.id })
         assertEquals(TransferState.CANCELLED, c.transfers.list.value.first().state)
         c.transfers.cancelAll()
+        // (Closed first, so signing out doesn't wait on it.)
+        held.forEach { it.close() }; silent.close()
+        kotlinx.coroutines.runBlocking { c.cloud.signOut() }
     }
 }
 
