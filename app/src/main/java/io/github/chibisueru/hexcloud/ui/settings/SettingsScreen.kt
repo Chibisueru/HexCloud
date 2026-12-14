@@ -261,8 +261,8 @@ fun SettingsScreen(state: SettingsState, onSignedOut: () -> Unit) {
                 SettingRow(Icons.Default.AccountCircle, settings.accountName.ifBlank { settings.user.ifBlank { "Nextcloud account" } }, "${settings.user} on ${settings.server.removePrefix("https://")}"),
                 SettingRow(
                     Icons.Default.Storage, quota?.let { io.github.chibisueru.hexcloud.shared.ui.storageText(it) } ?: "Checking free space…",
-                    "$count file${if (count == 1) "" else "s"} · ${formatSize(total)} in your drive",
-                    below = quota?.takeIf { it.limited }?.let { q -> { io.github.chibisueru.hexcloud.shared.ui.StorageBar(q, androidx.compose.ui.Modifier.padding(top = 10.dp)) } },
+                    listOfNotNull(quota?.let { io.github.chibisueru.hexcloud.shared.ui.storageNote(it) }, "$count file${if (count == 1) "" else "s"} · ${formatSize(total)} in your drive").joinToString(". "),
+                    below = quota?.let { q -> { io.github.chibisueru.hexcloud.shared.ui.StorageBar(q, androidx.compose.ui.Modifier.padding(top = 10.dp)) } },
                 ),
             )),
             SettingGroup("Sync", listOf(

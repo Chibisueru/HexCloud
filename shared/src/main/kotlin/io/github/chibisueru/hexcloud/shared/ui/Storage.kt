@@ -30,12 +30,13 @@ fun rememberQuota(client: () -> Nextcloud?): NcQuota? {
     return q
 }
 
-/** "1.2 GB free of 2 GB", or for an account without a limit, what's left on the server. */
-fun storageText(q: NcQuota): String =
-    if (q.limited) "${bytes(q.free)} free of ${bytes(q.total)}"
-    else "${bytes(q.free)} free on the server · ${bytes(q.used)} used"
+/** "1.2 GB free of 2 GB". */
+fun storageText(q: NcQuota): String = "${bytes(q.free)} free of ${bytes(q.total)}"
 
-/** Line under the text: how full it is (only for accounts with a limit). */
+/** For the owner's account: how much is kept back for the others. */
+fun storageNote(q: NcQuota): String? = if (!q.limited && q.reserved > 0) "${bytes(q.reserved)} kept free for the other accounts" else null
+
+/** Line under the text: how full it is. */
 @Composable
 fun StorageBar(q: NcQuota, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
@@ -56,6 +57,7 @@ fun StorageMeter(q: NcQuota?, modifier: Modifier = Modifier) {
             q?.let(::storageText) ?: "Checking…", Modifier.padding(top = 2.dp, bottom = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
         )
+        q?.let(::storageNote)?.let { Text(it, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (q != null) StorageBar(q)
     }
 }

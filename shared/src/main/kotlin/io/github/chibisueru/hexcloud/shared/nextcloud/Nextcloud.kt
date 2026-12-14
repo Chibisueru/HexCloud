@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Credentials
@@ -130,7 +131,7 @@ class NcLogin(private val http: OkHttpClient = Nextcloud.defaultHttp()) {
 
 /** WebDAV and OCS calls for one account. All calls block; the suspend ones move to the IO dispatcher. */
 /** See [Nextcloud.quota]. */
-data class NcQuota(val used: Long, val free: Long, val limited: Boolean) {
+data class NcQuota(val used: Long, val free: Long, val limited: Boolean, val reserved: Long = 0) {
     val total get() = used + free
     val fraction get() = if (total > 0) used.toFloat() / total else 0f
 }
@@ -441,20 +442,53 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
     }
 
     /**
-     * How much room the account has on the server: [used] by its own files and [free] left.
-     * [limited] false: no quota is set, so [free] is what's left on the server's disk.
-     * Null if the server won't say.
+     * How much room the account has on the server: [NcQuota.used] by its files and [NcQuota.free] left.
+     * An account with a limit gets the server's own numbers. One without (the owner's) counts
+     * everything it keeps, folders mounted from the server's disk too, and has the disk's free
+     * space minus what the accounts with a limit may still fill (needs an admin account; the
+     * server alone answers "unknown" there). Null if the server won't say.
      */
     suspend fun quota(): NcQuota? = withContext(Dispatchers.IO) {
         runCatching {
-            val r = call(request("${account.server}/ocs/v2.php/cloud/user?format=json").header("OCS-APIRequest", "true").get().build())
-            val o = json.parseToJsonElement(r.use { it.body.string() }).jsonObject
-            val q = o["ocs"]!!.jsonObject["data"]!!.jsonObject["quota"]!!.jsonObject
-            fun n(k: String) = q[k]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()
-            val used = n("used") ?: 0L
-            val free = n("free") ?: return@runCatching null
-            NcQuota(used = used, free = free.coerceAtLeast(0), limited = (n("quota") ?: -3L) >= 0)
+            fun ocs(path: String) = call(request("${account.server}/ocs/v2.php/$path").header("OCS-APIRequest", "true").get().build())
+                .use { json.parseToJsonElement(it.body.string()).jsonObject["ocs"]!!.jsonObject["data"]!! }
+            fun JsonObject.long(k: String) = this[k]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()
+            val me = ocs("cloud/user?format=json").jsonObject
+            val q = me["quota"]!!.jsonObject
+            val limit = q.long("quota") ?: -3L
+            if (limit >= 0) return@runCatching NcQuota(used = q.long("used") ?: 0L, free = (q.long("free") ?: 0L).coerceAtLeast(0), limited = true)
+
+            // No limit: what it keeps, mounted folders included.
+            val used = (q.long("used") ?: 0L) + mountedSizes()
+            val diskFree = ocs("apps/serverinfo/api/v1/info?format=json&skipApps=true&skipUpdate=true")
+                .jsonObject["nextcloud"]!!.jsonObject["system"]!!.jsonObject.long("freespace") ?: return@runCatching null
+            // What the others may still fill.
+            val myId = me["id"]?.jsonPrimitive?.contentOrNull
+            val users = ocs("cloud/users?format=json").jsonObject["users"]!!.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }
+            val reserved = users.filter { it != myId }.sumOf { id ->
+                runCatching {
+                    val uq = ocs("cloud/users/${java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")}?format=json").jsonObject["quota"]!!.jsonObject
+                    val l = uq.long("quota") ?: -3L
+                    if (l > 0) (l - (uq.long("used") ?: 0L)).coerceAtLeast(0) else 0L
+                }.getOrDefault(0L)
+            }
+            NcQuota(used = used, free = (diskFree - reserved).coerceAtLeast(0), limited = false, reserved = reserved)
         }.getOrNull()
+    }
+
+    /** The sizes of the folders mounted into the account from elsewhere (external storage), which its own usage leaves out. */
+    private fun mountedSizes(): Long {
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:quota-used-bytes/><nc:mount-type/></d:prop></d:propfind>"""
+        val r = call(request(fileUrl("/")).method("PROPFIND", body.toRequestBody(XML)).header("Depth", "1").build())
+        val doc = r.use { xmlFactory().newDocumentBuilder().parse(it.body.byteStream()) }
+        val responses = doc.getElementsByTagNameNS("DAV:", "response")
+        var total = 0L
+        for (i in 0 until responses.length) {
+            val prop = okProp(responses.item(i) as Element) ?: continue
+            if (prop.text("http://nextcloud.org/ns", "mount-type") != "external") continue
+            total += prop.text("DAV:", "quota-used-bytes")?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
+        }
+        return total
     }
 
     /** Signs this device out: the server forgets its app password. */
