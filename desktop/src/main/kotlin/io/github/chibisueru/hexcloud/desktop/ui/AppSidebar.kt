@@ -105,7 +105,7 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
         Gap()
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 24.dp + io.github.chibisueru.hexcloud.shared.music.LocalBottomSpace.current)) {
                 // ---- 2. Pinned folders ----
                 item(key = "pinned-title") { SectionTitle("Pinned") }
                 items(pinned, key = { "pin-" + it.id }) { f ->

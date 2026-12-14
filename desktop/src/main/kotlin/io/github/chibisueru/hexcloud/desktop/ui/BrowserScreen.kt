@@ -174,6 +174,8 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val drag = state.drag
+    /** What the small player covers at the bottom while music plays. */
+    val under = io.github.chibisueru.hexcloud.shared.music.LocalBottomSpace.current
 
     var newFolder by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<DriveItem?>(null) }
@@ -402,7 +404,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                 ListHeader(state.sortOf(settings), sortable = state.special != Special.RECENT && !inTrash, inTrash, state::setSort)
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
                                     LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp), state = listState,
-                                        contentPadding = PaddingValues(start = 6.dp, end = 2.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        contentPadding = PaddingValues(start = 6.dp, end = 2.dp, bottom = 24.dp + under), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         items(items, key = { it.id }) { item ->
                                             ContextMenuArea(items = { menuFor(item) }) {
                                                 ListRow(c, state, drag, item, items, item.id in state.selection, compact, inTrash) { click(item) }
@@ -418,7 +420,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                     GridCells.Adaptive(if (large) 200.dp else 132.dp),
                                     Modifier.fillMaxSize().padding(end = 10.dp),
                                     state = gridState,
-                                    contentPadding = PaddingValues(12.dp),
+                                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + under),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -443,8 +445,8 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                         }
                     }
 
-                    // ---- Status bar ----
-                    Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // ---- Status bar ---- (not while the small player floats over this spot)
+                    if (under == 0.dp) Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                         val total = if (items.size == 1) "1 item" else "${items.size} items"
                         val text = when {
                             selected.isNotEmpty() -> {
@@ -464,7 +466,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             }
         }
 
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp).padding(bottom = under))
     }
 
     // ---- Dialogs ----

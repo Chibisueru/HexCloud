@@ -352,8 +352,11 @@ internal fun App(c: AppContainer, browser: BrowserState) {
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
 
     CompositionLocalProvider(LocalMusicUi provides desktopMusicUi) {
+    // The pages go on behind the small player, so only its bubble shows; their lists leave room
+    // at the end (LocalBottomSpace) to scroll out from under it.
+    CompositionLocalProvider(io.github.chibisueru.hexcloud.shared.music.LocalBottomSpace provides bottomSpace(c.musicCenter, dock = false)) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
-    Column(Modifier.fillMaxSize().padding(bottom = bottomSpace(c.musicCenter, dock = false))) {
+    Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
         Row(Modifier.fillMaxSize()) {
             // One sidebar for the whole window: the tabs, pinned folders and the drive. Drag its edge to resize it.
@@ -395,6 +398,7 @@ internal fun App(c: AppContainer, browser: BrowserState) {
     }
     }
     DragLabel(browser.drag, origin)
+    }
     // Small player while music plays; click it or pull it up for the whole one.
     PlayerStack(c.musicCenter, player)
     }
