@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -284,7 +285,10 @@ fun PlayerStack(
             val corner by animateDpAsState(if (!rail && (live.currentId != null || undo != null)) TIGHT else ROUND, spring(dampingRatio = 0.7f, stiffness = 350f))
             if (rail) dock(
                 ROUND,
-                Modifier.align(Alignment.CenterStart).padding(start = safe.calculateStartPadding(LayoutDirection.Ltr) + RAIL_GAP).width(RAIL)
+                Modifier.align(Alignment.CenterStart)
+                    // Top to bottom, the same small gap from each edge as from the side.
+                    .padding(start = safe.calculateStartPadding(LayoutDirection.Ltr) + RAIL_GAP, top = safe.calculateTopPadding() + RAIL_GAP, bottom = safe.calculateBottomPadding() + RAIL_GAP)
+                    .width(RAIL).fillMaxHeight()
                     // Slides off to the side while the player opens.
                     .graphicsLayer { translationX = -sheet.expand.value.coerceIn(0f, 1f) * with(density) { (railSpace + 8.dp).toPx() } },
             ) else dock(

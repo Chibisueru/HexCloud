@@ -48,7 +48,7 @@ fun FloatingDock(items: List<DockItem>, topCorner: Dp, modifier: Modifier = Modi
         color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp,
         modifier = modifier,
     ) {
-        if (vertical) Column(Modifier.padding(vertical = 6.dp)) { items.forEach { Tab(it, Modifier.fillMaxWidth().height(DOCK_RAIL_ITEM), slim = true) } }
+        if (vertical) Column(Modifier.fillMaxSize().padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) { items.forEach { Tab(it, Modifier.fillMaxWidth().height(DOCK_RAIL_ITEM), slim = true) } }
         else Row(Modifier.fillMaxSize().padding(horizontal = 10.dp)) { items.forEach { Tab(it, Modifier.weight(1f).fillMaxHeight()) } }
     }
 }

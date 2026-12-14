@@ -2,6 +2,8 @@
 
 package io.github.chibisueru.hexcloud.shared.music
 
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.foundation.layout.BoxWithConstraints
 import io.github.chibisueru.hexcloud.shared.ui.groupShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -189,27 +191,12 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val short = maxHeight < io.github.chibisueru.hexcloud.shared.ui.SHORT_PAGE
         Column(Modifier.fillMaxSize()) {
             val page = state.pages.lastOrNull()
             if (page == null) {
                 // ---- Library, its tabs, shuffle and sort ----
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Library", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-                    IconButton({ state.query = if (state.query == null) "" else null }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.Search, "Search music") }
-                    ScanButton(center)
-                    IconButton({ pickFolders = true }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.FolderOpen, "Music folders") }
-                }
-                state.query?.let { query ->
-                    val focus = remember { FocusRequester() }
-                    OutlinedTextField(
-                        query, { state.query = it }, singleLine = true, placeholder = { Text("Search your music") },
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        trailingIcon = { IconButton(onClick = { state.query = null }) { Icon(Icons.Filled.Close, "Close search") } },
-                        shape = CircleShape, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-                    )
-                    LaunchedEffect(Unit) { focus.requestFocus() }
-                }
                 val pager = rememberPagerState(state.tab.ordinal) { LibraryTab.entries.size }
                 val scope = rememberCoroutineScope()
                 // Swiped to another page: its bubble is the chosen one, and comes into view.
@@ -220,17 +207,53 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                         scope.launch { tabs.animateScrollToItem(maxOf(0, page - 1)) }
                     }
                 }
-                LazyRow(state = tabs, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
-                    items(LibraryTab.entries) { t -> Bubble(t.label, state.tab == t) { scope.launch { pager.animateScrollToPage(t.ordinal) } } }
-                }
                 val sorts = sortsOf(state.tab)
                 val sort = sortOf(state.tab.name, SortChoice(sorts.first()))
                 val toShuffle = if (state.tab == LibraryTab.LIKED) library.liked else library.songs
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ShuffleButton(toShuffle.isNotEmpty()) { center.control.playSongs(toShuffle, null, shuffle = true) }
-                    Text(counted(state.tab, library), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-                    SortButton(sorts, sort) { center.setSort(state.tab.name, it) }
+                @Composable
+                fun Bubbles(m: Modifier, padding: PaddingValues) = LazyRow(state = tabs, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = m) {
+                    items(LibraryTab.entries) { t -> Bubble(t.label, state.tab == t) { scope.launch { pager.animateScrollToPage(t.ordinal) } } }
+                }
+                @Composable
+                fun SearchField(m: Modifier) {
+                    val focus = remember { FocusRequester() }
+                    OutlinedTextField(
+                        state.query.orEmpty(), { state.query = it }, singleLine = true, placeholder = { Text("Search your music") },
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        trailingIcon = { IconButton(onClick = { state.query = null }) { Icon(Icons.Filled.Close, "Close search") } },
+                        shape = CircleShape, modifier = m.focusRequester(focus),
+                    )
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                }
+                if (short) {
+                    // Short (a phone held sideways): everything in one row, so the songs keep the screen.
+                    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Library", style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.padding(end = 8.dp))
+                        if (state.query != null) SearchField(Modifier.weight(1f).padding(horizontal = 4.dp))
+                        else Bubbles(Modifier.weight(1f), PaddingValues(horizontal = 4.dp))
+                        FilledIconButton({ center.control.playSongs(toShuffle, null, shuffle = true) }, shapes = IconButtonDefaults.shapes(), enabled = toShuffle.isNotEmpty()) {
+                            Icon(Icons.Filled.Shuffle, "Shuffle")
+                        }
+                        SortButton(sorts, sort) { center.setSort(state.tab.name, it) }
+                        if (state.query == null) IconButton({ state.query = "" }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.Search, "Search music") }
+                        ScanButton(center)
+                        IconButton({ pickFolders = true }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.FolderOpen, "Music folders") }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Library", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
+                        IconButton({ state.query = if (state.query == null) "" else null }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.Search, "Search music") }
+                        ScanButton(center)
+                        IconButton({ pickFolders = true }, IconButtonDefaults.shapes()) { Icon(Icons.Filled.FolderOpen, "Music folders") }
+                    }
+                    if (state.query != null) SearchField(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                    Bubbles(Modifier.padding(top = 6.dp, bottom = 2.dp), PaddingValues(horizontal = 16.dp))
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ShuffleButton(toShuffle.isNotEmpty()) { center.control.playSongs(toShuffle, null, shuffle = true) }
+                        Text(counted(state.tab, library), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                        SortButton(sorts, sort) { center.setSort(state.tab.name, it) }
+                    }
                 }
                 HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val tab = LibraryTab.entries[page]
