@@ -175,7 +175,9 @@ private val GAP = 6.dp
 private val ROUND = 28.dp
 private val TIGHT = 10.dp
 
-private val RAIL = 88.dp
+/** The side rail: slim, so a phone held sideways keeps most of its width for the page. */
+private val RAIL = 64.dp
+private val RAIL_GAP = 6.dp
 /** Most the small player grows to beside the side rail. */
 private val MINI_MAX = 600.dp
 
@@ -197,7 +199,7 @@ fun bottomSpace(center: MusicCenter, dock: Boolean, side: Boolean = false): Dp {
 
 /** What the side rail covers at the start of the screen (camera cutout included). */
 @Composable
-fun sideSpace(): Dp = WindowInsets.safeDrawing.asPaddingValues().calculateStartPadding(LayoutDirection.Ltr) + 8.dp + RAIL + 8.dp
+fun sideSpace(): Dp = WindowInsets.safeDrawing.asPaddingValues().calculateStartPadding(LayoutDirection.Ltr) + RAIL_GAP + RAIL + RAIL_GAP
 
 /** Whether a phone is held sideways: then the dock goes down the side (see [PlayerStack]'s side). */
 fun dockOnSide(width: Dp, height: Dp) = width > height && height < 600.dp
@@ -282,7 +284,7 @@ fun PlayerStack(
             val corner by animateDpAsState(if (!rail && (live.currentId != null || undo != null)) TIGHT else ROUND, spring(dampingRatio = 0.7f, stiffness = 350f))
             if (rail) dock(
                 ROUND,
-                Modifier.align(Alignment.CenterStart).padding(start = safe.calculateStartPadding(LayoutDirection.Ltr) + 8.dp).width(RAIL)
+                Modifier.align(Alignment.CenterStart).padding(start = safe.calculateStartPadding(LayoutDirection.Ltr) + RAIL_GAP).width(RAIL)
                     // Slides off to the side while the player opens.
                     .graphicsLayer { translationX = -sheet.expand.value.coerceIn(0f, 1f) * with(density) { (railSpace + 8.dp).toPx() } },
             ) else dock(

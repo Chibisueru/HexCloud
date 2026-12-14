@@ -1,5 +1,8 @@
 package io.github.chibisueru.hexcloud.desktop
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
@@ -68,15 +71,21 @@ class SwipePagesTest {
         val folder = c.drive.createFolder(null, "Inside")
         repeat(40) { c.drive.addFile(DriveFile("s$it", folder, "file $it", "text/plain", 1, 0, 1, "r", starred = it < 3)) }
         val state = BrowserState(c)
-        val ui = Ui(900, 700) { BrowserScreen(c, state) }
+        val ui = Ui(900, 700) {
+            androidx.compose.foundation.layout.Row {
+                io.github.chibisueru.hexcloud.desktop.ui.AppSidebar(c, state, Tab.FILES, {}, androidx.compose.ui.Modifier.width(220.dp).fillMaxHeight())
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { BrowserScreen(c, state) }
+            }
+        }
         try {
             ui.settle()
             state.openFolder(folder)
             ui.settle()
             // The sidebar replaced swiping between pages: a swipe leaves the place alone.
             ui.next(); assertEquals(null, state.special); assertEquals(folder, state.folderId)
-            // Favorites, from the sidebar (its second row).
-            ui.click(100f, 131f)
+            ui.shot("sidebar.png")
+            // Favorites, from the sidebar (the drive's second row, under the tabs and the pinned part).
+            ui.click(100f, FAVORITES_Y)
             assertEquals(Special.FAVORITES, state.special)
             assertEquals(3, state.items(c.drive.index.value, c.settings.current).size)
             state.goBack(); ui.settle()
@@ -158,3 +167,5 @@ class SwipePagesTest {
         c.transfers.cancelAll()
     }
 }
+
+private const val FAVORITES_Y = 255f

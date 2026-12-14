@@ -1,5 +1,16 @@
 package io.github.chibisueru.hexcloud.desktop
 
+import io.github.chibisueru.hexcloud.desktop.ui.DragLabel
+import io.github.chibisueru.hexcloud.desktop.ui.AppSidebar
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
 import io.github.chibisueru.hexcloud.desktop.ui.FullscreenControl
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import io.github.chibisueru.hexcloud.shared.ui.SettingsState
@@ -34,8 +45,6 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -338,27 +347,26 @@ internal fun App(c: AppContainer, browser: BrowserState) {
     val library = remember { LibraryState() }
     val settingsState = remember { SettingsState() }
     val player = remember { PlayerSheet() }
+    var sidebarWidth by remember { mutableStateOf(250.dp) }
+    /** Where the app sits in the window, for the label that follows a drag. */
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
 
     CompositionLocalProvider(LocalMusicUi provides desktopMusicUi) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
     Column(Modifier.fillMaxSize().padding(bottom = bottomSpace(c.musicCenter, dock = false))) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
         Row(Modifier.fillMaxSize()) {
-            NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight()) {
-                Spacer(Modifier.size(12.dp))
-                Tab.entries.filter { it != Tab.TRANSFERS }.forEach { t ->
-                    NavigationRailItem(
-                        selected = tab == t || (t == Tab.FILES && tab == Tab.TRANSFERS),
-                        onClick = { tab = t },
-                        icon = {
-                            Icon(if (tab == t) t.selectedIcon else t.icon, t.label)
-                        },
-                        label = { Text(t.label) },
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-                }
-            }
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            // One sidebar for the whole window: the tabs, pinned folders and the drive. Drag its edge to resize it.
+            AppSidebar(c, browser, tab, onTab = { tab = it }, Modifier.width(sidebarWidth).fillMaxHeight())
+            val density = LocalDensity.current
+            Box(
+                Modifier.width(7.dp).fillMaxHeight()
+                    .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
+                    .draggable(rememberDraggableState { d ->
+                        sidebarWidth = (sidebarWidth + with(density) { d.toDp() }).coerceIn(190.dp, 460.dp)
+                    }, Orientation.Horizontal),
+                contentAlignment = Alignment.Center,
+            ) { VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             AnimatedContent(tab, transitionSpec = { (fadeIn() + scaleIn(spring(0.7f, 400f), initialScale = 0.94f)) togetherWith fadeOut() }, modifier = Modifier.weight(1f)) { current ->
                 when (current) {
                     Tab.FILES -> BrowserScreen(c, browser, onTransfers = { tab = Tab.TRANSFERS })
@@ -386,6 +394,7 @@ internal fun App(c: AppContainer, browser: BrowserState) {
         }
     }
     }
+    DragLabel(browser.drag, origin)
     // Small player while music plays; click it or pull it up for the whole one.
     PlayerStack(c.musicCenter, player)
     }

@@ -8,7 +8,11 @@ import io.github.chibisueru.hexcloud.shared.music.PlayerSheet
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Badge
@@ -40,7 +44,9 @@ private val androidMusicUi = MusicUi(
 
 @Composable
 fun MusicTab(state: LibraryState) {
-    CompositionLocalProvider(LocalMusicUi provides androidMusicUi) { LibraryScreen(LocalContext.current.container.musicCenter, state, Modifier.statusBarsPadding()) }
+    // Top and both sides: held sideways, the navigation buttons sit at the side and the page keeps clear of them.
+    CompositionLocalProvider(LocalMusicUi provides androidMusicUi) {
+        LibraryScreen(LocalContext.current.container.musicCenter, state, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) }
 }
 
 @Composable

@@ -65,6 +65,13 @@ class BrowserState(private val c: AppContainer) {
     /** Folders opened up in the sidebar's tree. */
     var expanded by mutableStateOf<Set<String>>(emptySet())
 
+    /** What's being dragged, shared by the sidebar and the folder view. */
+    val drag = DragUi()
+
+    fun isPinned(id: String) = id in c.settings.current.pinned
+    fun pin(ids: List<String>) = c.settings.update { s -> s.copy(pinned = s.pinned + ids.filter { it !in s.pinned }) }
+    fun unpin(id: String) = c.settings.update { it.copy(pinned = it.pinned - id) }
+
     private fun leave() {
         val here = Place(folderId, special)
         if (back.lastOrNull() != here) back += here

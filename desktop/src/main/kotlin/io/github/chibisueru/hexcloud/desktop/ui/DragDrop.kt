@@ -20,6 +20,10 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import io.github.chibisueru.hexcloud.desktop.AppContainer
 import io.github.chibisueru.hexcloud.desktop.AppDirs
 import io.github.chibisueru.hexcloud.desktop.data.DriveFile
@@ -242,4 +246,25 @@ private fun DragAndDropEvent.positionInRootOrNull(): Offset? {
     }
     val scale = e.dropTargetContext.component?.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
     return Offset((p.x * scale).toFloat(), (p.y * scale).toFloat())
+}
+
+/** What a drop would do, next to the pointer. [origin]: where the box it's drawn in sits in the window. */
+@Composable
+fun DragLabel(drag: DragUi, origin: Offset) {
+    val p = drag.pointer
+    val action = drag.action
+    if (p == null || action == null || drag.items.isEmpty()) return
+    val local = p - origin
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp,
+        modifier = Modifier.offset { IntOffset(local.x.toInt() + 18, local.y.toInt() + 18) },
+    ) {
+        androidx.compose.material3.Text(
+            action + if (drag.items.size > 1) " (${drag.items.size} items)" else "",
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            color = androidx.compose.material3.MaterialTheme.colorScheme.inverseOnSurface,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+        )
+    }
 }

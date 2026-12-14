@@ -2,6 +2,9 @@
 
 package io.github.chibisueru.hexcloud.ui.browser
 
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
 import io.github.chibisueru.hexcloud.shared.ui.rememberPages
 import androidx.compose.foundation.pager.HorizontalPager
 import io.github.chibisueru.hexcloud.shared.ui.Bubble
@@ -208,53 +211,119 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalBottomSpace.current)) },
         topBar = {
-            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                // ---- Title, or the selection bar in its place ---- (the same height, so the files don't move)
-                Crossfade(selecting, Modifier.fillMaxWidth().padding(top = 8.dp).height(64.dp), label = "title") { showSelection ->
-                    if (showSelection) SelectionBar(
-                        count = selection.size,
-                        inTrash = inTrash,
-                        onClose = vm::clearSelection,
-                        onSelectAll = vm::selectAll,
-                        onAction = { action ->
-                            val chosen = vm.selectedItems()
-                            if (chosen.isNotEmpty()) when (action) {
-                                BulkAction.DOWNLOAD -> vm.download(chosen)
-                                BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
-                                BulkAction.MOVE -> dialog = Dialog.Move(chosen)
-                                BulkAction.TRASH -> vm.trash(chosen)
-                                BulkAction.RESTORE -> vm.restore(chosen)
-                                BulkAction.DELETE_FOREVER -> dialog = Dialog.DeleteForever(chosen)
-                            }
-                        },
-                        allStarred = vm.selectedItems().let { it.isNotEmpty() && it.all { i -> i.starred } },
-                    ) else Row(Modifier.fillMaxSize().padding(start = if (inFolder) 4.dp else 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (inFolder) IconButton({ vm.goUp() }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
-                        Text(
-                            path.lastOrNull()?.name?.takeIf { inFolder } ?: "Drive",
-                            style = if (inFolder) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                        )
-                        IconButton({ vm.setSearchActive(!searching) }, IconButtonDefaults.shapes()) { Icon(Icons.Default.Search, "Search") }
-                        io.github.chibisueru.hexcloud.ui.music.TransfersButton(onTransfers)
-                    }
-                }
-                if (searching) {
-                    val focus = remember { FocusRequester() }
-                    OutlinedTextField(
-                        query, { vm.query.value = it }, singleLine = true, placeholder = { Text("Search your drive") }, shape = CircleShape,
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        trailingIcon = { IconButton(onClick = { vm.setSearchActive(false) }) { Icon(Icons.Default.Close, "Close search") } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
+            // Held sideways a phone is short: everything goes in one row, so the files keep the screen.
+            val short = LocalConfiguration.current.screenHeightDp < 480
+            @Composable
+            fun Selection(modifier: Modifier) = Crossfade(selecting, modifier, label = "title") { showSelection ->
+                if (showSelection) SelectionBar(
+                    count = selection.size,
+                    inTrash = inTrash,
+                    onClose = vm::clearSelection,
+                    onSelectAll = vm::selectAll,
+                    onAction = { action ->
+                        val chosen = vm.selectedItems()
+                        if (chosen.isNotEmpty()) when (action) {
+                            BulkAction.DOWNLOAD -> vm.download(chosen)
+                            BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
+                            BulkAction.MOVE -> dialog = Dialog.Move(chosen)
+                            BulkAction.TRASH -> vm.trash(chosen)
+                            BulkAction.RESTORE -> vm.restore(chosen)
+                            BulkAction.DELETE_FOREVER -> dialog = Dialog.DeleteForever(chosen)
+                        }
+                    },
+                    allStarred = vm.selectedItems().let { it.isNotEmpty() && it.all { i -> i.starred } },
+                ) else Row(Modifier.fillMaxSize().padding(start = if (inFolder) 4.dp else 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (inFolder) IconButton({ vm.goUp() }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
+                    Text(
+                        path.lastOrNull()?.name?.takeIf { inFolder } ?: "Drive",
+                        style = if (inFolder) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    LaunchedEffect(Unit) { focus.requestFocus() }
+                    IconButton({ vm.setSearchActive(!searching) }, IconButtonDefaults.shapes()) { Icon(Icons.Default.Search, "Search") }
+                    io.github.chibisueru.hexcloud.ui.music.TransfersButton(onTransfers)
                 }
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
-                    item { Bubble("My Drive", !searching && pager.targetPage == 0) { vm.setSearchActive(false); if (special == null) vm.openFolder(null) else vm.showDrive() } }
-                    items(listOf(Special.FAVORITES, Special.RECENT, Special.TRASH)) { sp ->
-                        Bubble(sp.title, !searching && pager.targetPage == sp.ordinal + 1) { vm.setSearchActive(false); vm.openSpecial(sp) }
+            }
+            @Composable
+            fun ViewAndSort() {
+                Box {
+                    FilledTonalIconButton({ showViewMenu = true }, IconButtonDefaults.shapes()) { Icon(viewMode.icon(), "View: ${viewMode.label()}") }
+                    DropdownMenu(expanded = showViewMenu, onDismissRequest = { showViewMenu = false }) {
+                        ViewMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label()) },
+                                leadingIcon = { Icon(mode.icon(), null) },
+                                trailingIcon = { if (viewMode == mode) Icon(Icons.Default.Check, null) },
+                                onClick = { vm.setViewMode(mode); showViewMenu = false },
+                            )
+                        }
                     }
                 }
+                if (special != Special.RECENT && !inTrash) Box {
+                    FilledTonalIconButton({ showSortMenu = true }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort") }
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        Text(
+                            if (special == null && !searching) "Sort this folder" else "Sort this view",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        SortMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label()) },
+                                trailingIcon = { if (currentSort == mode) Icon(Icons.Default.Check, null) },
+                                onClick = { vm.setSort(mode); showSortMenu = false },
+                            )
+                        }
+                    }
+                }
+            }
+            @Composable
+            fun SearchField(modifier: Modifier) {
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(
+                    query, { vm.query.value = it }, singleLine = true, placeholder = { Text("Search your drive") }, shape = CircleShape,
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { IconButton(onClick = { vm.setSearchActive(false) }) { Icon(Icons.Default.Close, "Close search") } },
+                    modifier = modifier.focusRequester(focus),
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
+            @Composable
+            fun Bubbles(modifier: Modifier, padding: PaddingValues) = LazyRow(contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
+                item { Bubble("My Drive", !searching && pager.targetPage == 0) { vm.setSearchActive(false); if (special == null) vm.openFolder(null) else vm.showDrive() } }
+                items(listOf(Special.FAVORITES, Special.RECENT, Special.TRASH)) { sp ->
+                    Bubble(sp.title, !searching && pager.targetPage == sp.ordinal + 1) { vm.setSearchActive(false); vm.openSpecial(sp) }
+                }
+            }
+
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                if (short) {
+                    // ---- One row: title, the views (or the search box), then the buttons ----
+                    Box(Modifier.fillMaxWidth().height(60.dp)) {
+                        if (selecting) Selection(Modifier.fillMaxSize())
+                        else Row(Modifier.fillMaxSize().padding(start = if (inFolder) 4.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (inFolder) IconButton({ vm.goUp() }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
+                            Text(
+                                path.lastOrNull()?.name?.takeIf { inFolder } ?: "Drive",
+                                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp).padding(end = 8.dp),
+                            )
+                            if (searching) SearchField(Modifier.weight(1f).padding(horizontal = 4.dp))
+                            else Bubbles(Modifier.weight(1f), PaddingValues(horizontal = 4.dp))
+                            when {
+                                inTrash -> TextButton({ dialog = Dialog.EmptyTrash }, enabled = !items.isNullOrEmpty()) { Text("Empty trash") }
+                                !searching && special == null -> FilledIconButton({ showCreateSheet = true }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Add, "New") }
+                            }
+                            ViewAndSort()
+                            if (!searching) IconButton({ vm.setSearchActive(true) }, IconButtonDefaults.shapes()) { Icon(Icons.Default.Search, "Search") }
+                            io.github.chibisueru.hexcloud.ui.music.TransfersButton(onTransfers)
+                        }
+                    }
+                    return@Column
+                }
+                // ---- Title, or the selection bar in its place ---- (the same height, so the files don't move)
+                Selection(Modifier.fillMaxWidth().padding(top = 8.dp).height(64.dp))
+                if (searching) SearchField(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                Bubbles(Modifier.padding(top = 6.dp, bottom = 2.dp), PaddingValues(horizontal = 16.dp))
                 if (!searching && special == null && path.isNotEmpty()) Breadcrumbs(path.map { it.id to it.name }, onClick = { vm.openFolder(it) })
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
@@ -267,36 +336,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                     )
-                    Box {
-                        FilledTonalIconButton({ showViewMenu = true }, IconButtonDefaults.shapes()) { Icon(viewMode.icon(), "View: ${viewMode.label()}") }
-                        DropdownMenu(expanded = showViewMenu, onDismissRequest = { showViewMenu = false }) {
-                            ViewMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text(mode.label()) },
-                                    leadingIcon = { Icon(mode.icon(), null) },
-                                    trailingIcon = { if (viewMode == mode) Icon(Icons.Default.Check, null) },
-                                    onClick = { vm.setViewMode(mode); showViewMenu = false },
-                                )
-                            }
-                        }
-                    }
-                    if (special != Special.RECENT && !inTrash) Box {
-                        FilledTonalIconButton({ showSortMenu = true }, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort") }
-                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                            Text(
-                                if (special == null && !searching) "Sort this folder" else "Sort this view",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                            SortMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text(mode.label()) },
-                                    trailingIcon = { if (currentSort == mode) Icon(Icons.Default.Check, null) },
-                                    onClick = { vm.setSort(mode); showSortMenu = false },
-                                )
-                            }
-                        }
-                    }
+                    ViewAndSort()
                 }
             }
         },

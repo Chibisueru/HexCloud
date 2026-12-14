@@ -32,6 +32,8 @@ data class AppSettings(
     val lastSyncAt: Long = 0,
     /** When files were last opened on this computer (Recent). */
     val recent: Map<String, Long> = emptyMap(),
+    /** Folders pinned to the sidebar (folder IDs, in order). */
+    val pinned: List<String> = emptyList(),
 ) {
     val isConfigured get() = server.isNotBlank() && user.isNotBlank()
     fun sortFor(key: String) = folderSorts[key] ?: sortMode
@@ -60,6 +62,6 @@ class SettingsStore {
 
     /** Signs out: keeps the server address and appearance, forgets the account and drive. */
     fun clearConnection() = update {
-        it.copy(user = "", accountName = "", lastSyncAt = 0, recent = emptyMap())
+        it.copy(user = "", accountName = "", lastSyncAt = 0, recent = emptyMap(), pinned = emptyList())
     }
 }

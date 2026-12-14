@@ -27,7 +27,8 @@ fun main(args: Array<String>) {
     if (configured) {
         val d = c.drive
         val photos = d.createFolder(null, "Photos")
-        d.createFolder(null, "Documents"); d.createFolder(null, "Music"); d.createFolder(photos, "2026")
+        val docs = d.createFolder(null, "Documents"); d.createFolder(null, "Music"); d.createFolder(photos, "2026")
+        c.settings.update { it.copy(pinned = listOf(docs, photos)) }
         val now = System.currentTimeMillis()
         listOf(
             "Holiday video.mp4" to 734_003_200L, "Tax return 2025.pdf" to 2_345_678L, "notes.md" to 4_096L,

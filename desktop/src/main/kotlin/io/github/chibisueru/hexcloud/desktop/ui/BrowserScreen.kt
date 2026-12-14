@@ -173,16 +173,13 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     val searchFocus = remember { FocusRequester() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val drag = remember { DragUi() }
+    val drag = state.drag
 
     var newFolder by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<DriveItem?>(null) }
     var moving by remember { mutableStateOf<List<DriveItem>?>(null) }
     var deleting by remember { mutableStateOf<List<DriveItem>?>(null) }
     var emptyingTrash by remember { mutableStateOf(false) }
-    var sidebarWidth by remember { mutableStateOf(240.dp) }
-    /** Where this screen sits in the window, for the label that follows a drag. */
-    var origin by remember { mutableStateOf(Offset.Zero) }
     /** The last plain click, to tell a double click. */
     var lastClick by remember { mutableStateOf<Pair<String, Long>?>(null) }
     /** The item the arrow keys move from. */
@@ -270,6 +267,10 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                 val parent = (item as? DriveItem.Doc)?.file?.folderId ?: (item as? DriveItem.Dir)?.folder?.parentId
                 if (list.size == 1) add(ContextMenuItem("Show in folder") { state.openFolder(parent) })
             }
+            if (list.size == 1 && item is DriveItem.Dir) {
+                if (state.isPinned(item.id)) add(ContextMenuItem("Unpin from sidebar") { state.unpin(item.id) })
+                else add(ContextMenuItem("Pin to sidebar") { state.pin(listOf(item.id)) })
+            }
             add(ContextMenuItem("Move to trash") { state.trash(list) })
         }
     }
@@ -278,7 +279,6 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
 
     Box(
         Modifier.fillMaxSize()
-            .onGloballyPositioned { origin = it.positionInRoot() }
             // The mouse's side buttons go back and forward, like in a file manager.
             .onPointerEvent(PointerEventType.Press) { e ->
                 when (e.button) {
@@ -334,18 +334,6 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                // ---- Sidebar: places and folders ----
-                Sidebar(c, state, drag, idx.folders, Modifier.width(sidebarWidth).fillMaxHeight())
-                val density = LocalDensity.current
-                Box(
-                    Modifier.width(7.dp).fillMaxHeight()
-                        .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
-                        .draggable(rememberDraggableState { d ->
-                            sidebarWidth = (sidebarWidth + with(density) { d.toDp() }).coerceIn(170.dp, 460.dp)
-                        }, Orientation.Horizontal),
-                    contentAlignment = Alignment.Center,
-                ) { VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
-
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // ---- Actions for the folder and the selection; view and sort ----
                     Row(
@@ -476,22 +464,6 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             }
         }
 
-        // What a drop would do, next to the pointer.
-        val p = drag.pointer
-        val action = drag.action
-        if (p != null && action != null && drag.items.isNotEmpty()) {
-            val local = p - origin
-            Surface(
-                shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp,
-                modifier = Modifier.offset { IntOffset(local.x.toInt() + 18, local.y.toInt() + 18) },
-            ) {
-                Text(
-                    action + if (drag.items.size > 1) " (${drag.items.size} items)" else "",
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
@@ -612,102 +584,11 @@ private fun SearchBox(state: BrowserState, focus: FocusRequester, onDone: () -> 
     }
 }
 
-// ---- Sidebar ----
-
 private fun placeIcon(s: Special?): ImageVector = when (s) {
     null -> Icons.Outlined.Cloud
     Special.FAVORITES -> Icons.Outlined.StarOutline
     Special.RECENT -> Icons.Filled.History
     Special.TRASH -> Icons.Outlined.Delete
-}
-
-@Composable
-private fun Sidebar(c: AppContainer, state: BrowserState, drag: DragUi, allFolders: List<Folder>, modifier: Modifier) {
-    val children = remember(allFolders) {
-        allFolders.filter { it.deletedAt == null }.groupBy { it.parentId }.mapValues { (_, v) -> sortFolders(v, SortMode.NAME) }
-    }
-    val rows = remember(children, state.expanded) {
-        buildList {
-            fun add(parent: String?, depth: Int) {
-                children[parent]?.forEach { f -> add(f to depth); if (f.id in state.expanded) add(f.id, depth + 1) }
-            }
-            add(null, 1)
-        }
-    }
-    val atDrive = state.special == null && !state.searching
-    val listState = remember { LazyListState() }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 24.dp)) {
-            item(key = "places") {
-                Column {
-                    SidebarRow(Icons.Outlined.Cloud, "My Drive", 0, atDrive && state.folderId == null,
-                        drop = rememberFolderDrop(c, state, drag, null, "My Drive")) { state.openFolder(null) }
-                    SidebarRow(Icons.Outlined.StarOutline, "Favorites", 0, state.special == Special.FAVORITES && !state.searching,
-                        drop = rememberDropSpot(drag, label = { "Add to Favorites" }, accepts = { it != null && state.itemsById(it).any { i -> !i.starred } },
-                            onItems = { ids -> state.setStarred(state.itemsById(ids), true) }, onFiles = null)) { state.openSpecial(Special.FAVORITES) }
-                    SidebarRow(Icons.Filled.History, "Recent", 0, state.special == Special.RECENT && !state.searching) { state.openSpecial(Special.RECENT) }
-                    SidebarRow(Icons.Outlined.Delete, "Trash", 0, state.special == Special.TRASH && !state.searching,
-                        drop = rememberDropSpot(drag, label = { "Move to trash" }, accepts = { it != null },
-                            onItems = { ids -> state.trash(state.itemsById(ids)) }, onFiles = null)) { state.openSpecial(Special.TRASH) }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    Text("Folders", Modifier.padding(start = 12.dp, top = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            items(rows, key = { it.first.id }) { (f, depth) ->
-                val open = f.id in state.expanded
-                val hasChildren = !children[f.id].isNullOrEmpty()
-                val toggle = { state.expanded = if (open) state.expanded - f.id else state.expanded + f.id }
-                SidebarRow(
-                    if (atDrive && state.folderId == f.id) Icons.Outlined.FolderOpen else Icons.Outlined.Folder, f.name, depth,
-                    current = atDrive && state.folderId == f.id,
-                    expander = if (hasChildren) open to toggle else null,
-                    drop = rememberFolderDrop(c, state, drag, f.id, f.name, onLinger = if (hasChildren && !open) ({ state.expanded = state.expanded + f.id }) else null),
-                ) { state.openFolder(f.id) }
-            }
-        }
-        VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-    }
-}
-
-@Composable
-private fun SidebarRow(
-    icon: ImageVector, label: String, depth: Int, current: Boolean,
-    expander: Pair<Boolean, () -> Unit>? = null, drop: DropSpot? = null, onClick: () -> Unit,
-) {
-    val hover = remember { MutableInteractionSource() }
-    val hovered by hover.collectIsHoveredAsState()
-    val hot = drop?.hovered == true
-    Row(
-        Modifier.fillMaxWidth().height(if (depth == 0) 40.dp else 32.dp)
-            .then(drop?.modifier ?: Modifier)
-            .clip(RoundedCornerShape(50))
-            .background(when {
-                hot -> MaterialTheme.colorScheme.primaryContainer
-                current -> MaterialTheme.colorScheme.secondaryContainer
-                hovered -> MaterialTheme.colorScheme.surfaceContainerHighest
-                else -> androidx.compose.ui.graphics.Color.Transparent
-            })
-            .hoverable(hover).clickable(onClick = onClick)
-            .padding(start = if (depth == 0) 12.dp else (depth * 14).dp - 6.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (depth > 0) Box(Modifier.size(22.dp).clip(RoundedCornerShape(50)).then(if (expander != null) Modifier.clickable { expander.second() } else Modifier), contentAlignment = Alignment.Center) {
-            if (expander != null) {
-                val turn by animateFloatAsState(if (expander.first) 90f else 0f)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, if (expander.first) "Collapse" else "Expand", Modifier.size(18.dp).rotate(turn),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Icon(icon, null, Modifier.padding(start = 2.dp).size(if (depth == 0) 22.dp else 19.dp),
-            tint = if (current || hot) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            label, Modifier.padding(start = 10.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = if (depth == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
-            fontWeight = if (current) FontWeight.SemiBold else null,
-            color = if (current || hot) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-        )
-    }
 }
 
 // ---- Shared bits ----
