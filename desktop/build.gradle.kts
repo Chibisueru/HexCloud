@@ -17,7 +17,6 @@ val hostArch = System.getProperty("os.arch").lowercase().let { if (it == "aarch6
 // FFmpeg (through JavaCV) plays video and music; only this OS's native build is bundled.
 val javacppPlatform = when {
     "windows" in hostOs -> "windows-x86_64"
-    "mac" in hostOs -> if (hostArch == "arm64") "macosx-arm64" else "macosx-x86_64"
     else -> if (hostArch == "arm64") "linux-arm64" else "linux-x86_64"
 }
 val javacvVersion = "1.5.14"
@@ -75,7 +74,7 @@ compose.desktop {
         nativeDistributions {
             // libass, when packaging/libass/build.sh has made it. Without it styled subtitles are plain text.
             appResourcesRootDir.set(layout.projectDirectory.dir("native"))
-            targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Msi, TargetFormat.Dmg)
+            targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Msi)
             packageName = "HexCloud"
             packageVersion = providers.gradleProperty("app.versionName").get()
             description = "Files, music and videos from your own Nextcloud server"
@@ -91,17 +90,6 @@ compose.desktop {
                 menuGroup = "Network;FileTransfer"
                 shortcut = true
                 rpmLicenseType = "Unspecified"
-            }
-            macOS {
-                // macOS refuses a version whose first number is 0 ("0.1.0"), so the app bundle counts from 1
-                // while it is: 0.1.0 is 1.1.0 there. The app itself still shows its real version.
-                val v = providers.gradleProperty("app.versionName").get()
-                packageVersion = if (v.startsWith("0.")) "1." + v.removePrefix("0.") else v
-                iconFile.set(project.file("icons/icon.icns"))
-                bundleID = "io.github.chibisueru.hexcloud"
-                dockName = "HexCloud"
-                appCategory = "public.app-category.productivity"
-                minimumSystemVersion = "11.0"
             }
             windows {
                 iconFile.set(project.file("icons/icon.ico"))
@@ -119,7 +107,7 @@ compose.desktop {
 }
 
 // The tests use the bundled libass too.
-val nativeDir: String = layout.projectDirectory.dir("native/" + (if ("windows" in hostOs) "windows-" else if ("mac" in hostOs) "macos-" else "linux-") + hostArch).asFile.absolutePath
+val nativeDir: String = layout.projectDirectory.dir("native/" + (if ("windows" in hostOs) "windows-" else "linux-") + hostArch).asFile.absolutePath
 tasks.test {
     // Never the user's own session and settings.
     systemProperty("hexcloud.home", layout.buildDirectory.dir("test-home").get().asFile.absolutePath)

@@ -1,6 +1,6 @@
 # HexCloud
 
-A cloud-drive app for **Android, Linux, Windows and macOS** (Material 3, Jetpack Compose / Compose
+A cloud-drive app for **Android, Linux and Windows** (Material 3, Jetpack Compose / Compose
 for Desktop) for your own [Nextcloud](https://nextcloud.com) server. Phones and computers
 signed in to the same account share one drive, with a built-in video player that plays every
 sound format and styled subtitles, and a music library.
@@ -40,12 +40,12 @@ sound format and styled subtitles, and a music library.
 - Material You dynamic color, light/dark theme, edge-to-edge, predictive back.
 - Requires **Android 16 (API 36) or newer**.
 
-### Desktop app (Linux, Windows and macOS)
+### Desktop app (Linux and Windows)
 
 The same drive on your computer, with the same folders, favorites and trash:
 
 - **Downloads**: `.deb` (Debian, Ubuntu, Mint…), `.rpm` (Fedora, openSUSE…),
-  `.pkg.tar.zst` (Arch, Manjaro…), a `.flatpak` (any distribution) for Windows an `.msi` installer and for macOS a `.dmg`, on the
+  `.pkg.tar.zst` (Arch, Manjaro…), a `.flatpak` (any distribution), and for Windows an `.msi` installer, on the
   [releases page](https://github.com/Chibisueru/HexCloud/releases). Java is bundled;
   nothing else to install. 64-bit only. On Linux it needs glibc 2.34+ and OpenSSL 3
   (Ubuntu 22.04+, Debian 12+, Fedora 35+, current Arch).
@@ -71,15 +71,13 @@ The same drive on your computer, with the same folders, favorites and trash:
   downloads and music go on. Click the tray icon or start the app again to bring it back; quit
   from the tray menu, *Settings* or with **Ctrl+Q**. Can be turned off in Settings.
 - Downloads go to your Downloads folder (changeable in Settings).
-- **Colors follow your desktop**: light/dark mode and the accent color (GNOME, KDE, Windows, macOS,
+- **Colors follow your desktop**: light/dark mode and the accent color (GNOME, KDE, Windows,
   or an accent set in GTK 4's gtk.css by matugen/pywal), or the whole wallpaper palette of
   iNiR / illogical-impulse.
 - Installing on Arch from the package file: `sudo pacman -U hex-cloud-*.pkg.tar.zst`.
   On Debian/Ubuntu: `sudo apt install ./hex-cloud_*.deb`. On Fedora:
   `sudo dnf install ./hex-cloud-*.rpm`. Flatpak: `flatpak install --user hex-cloud.flatpak` (it signs
   in separately from a natively installed copy).
-- macOS 11 or newer, Apple Silicon or Intel: open the `.dmg` and drag the app to Applications. It isn't
-  notarized by Apple, so the first start is blocked: *System Settings → Privacy & Security → Open Anyway*.
 - Windows: the installer isn't code-signed, so SmartScreen warns on first run
   (*More info → Run anyway*).
 
@@ -106,13 +104,13 @@ Desktop app (`desktop/`):
 ./gradlew :desktop:run                          # run it
 ./gradlew :desktop:createDistributable          # app image (Linux packages are built from it)
 packaging/linux/build-packages.sh desktop/build/compose/binaries/main/app/HexCloud 2.0.0 dist
-./gradlew :desktop:packageMsi                   # on Windows; packageDmg on a Mac
+./gradlew :desktop:packageMsi                   # on Windows
 ./gradlew -PdesktopOnly=true :desktop:test      # without configuring the Android app
 packaging/libass/build.sh                       # libass, for styled subtitles (see the script; plain text without it)
 desktop/make-media-samples.sh                   # test files for the player tests (needs ffmpeg)
 ```
 
-Packages can only be built for the OS you're on (Windows installers on Windows, macOS ones on a Mac). Gradle
+Packages can only be built for the OS you're on (Windows installers on Windows). Gradle
 downloads a Temurin JDK 21 for the bundled runtime. The GitHub Actions workflow
 `.github/workflows/desktop.yml` builds all of them. The `.deb`/`.rpm` (needs `dpkg-deb` and
 `rpmbuild`) and `packaging/arch/PKGBUILD` repackage the Linux app image, with the menu entry and
