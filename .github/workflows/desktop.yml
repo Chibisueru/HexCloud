@@ -182,6 +182,9 @@ jobs:
           # Signed without a certificate ("ad hoc"), so macOS can tell the app isn't damaged.
           codesign --force --deep -s - desktop/build/compose/binaries/main/app/HexCloud.app
           ./gradlew --no-configuration-cache -PdesktopOnly=true :desktop:packageDmg -x :desktop:createDistributable
+      - name: Show the packaging log
+        if: failure()
+        run: cat desktop/build/compose/logs/*/*.txt || true
       - name: Check the packaged app
         run: |
           # The one inside the disk image.

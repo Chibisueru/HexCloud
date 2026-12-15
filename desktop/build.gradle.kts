@@ -93,6 +93,10 @@ compose.desktop {
                 rpmLicenseType = "Unspecified"
             }
             macOS {
+                // macOS refuses a version whose first number is 0 ("0.1.0"), so the app bundle counts from 1
+                // while it is: 0.1.0 is 1.1.0 there. The app itself still shows its real version.
+                val v = providers.gradleProperty("app.versionName").get()
+                packageVersion = if (v.startsWith("0.")) "1." + v.removePrefix("0.") else v
                 iconFile.set(project.file("icons/icon.icns"))
                 bundleID = "io.github.chibisueru.hexcloud"
                 dockName = "HexCloud"
