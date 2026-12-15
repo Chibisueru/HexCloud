@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
@@ -694,7 +695,7 @@ private fun HeaderCell(text: String, modifier: Modifier, sortable: Boolean, asce
 }
 
 private fun typeOf(item: DriveItem): String = when (item) {
-    is DriveItem.Dir -> "Folder"
+    is DriveItem.Dir -> if (item.folder.shared) "Shared folder" else "Folder"
     is DriveItem.Doc -> when (kindOf(item.file.mimeType, item.file.name)) {
         FileKind.IMAGE -> "Image"
         FileKind.VIDEO -> "Video"
@@ -755,7 +756,7 @@ private fun ListRow(
 @Composable
 private fun ItemIcon(c: AppContainer, item: DriveItem, size: Dp) {
     when (item) {
-        is DriveItem.Dir -> ShapedIcon(Icons.Filled.Folder, MaterialShapes.Cookie6Sided, size + 4.dp, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        is DriveItem.Dir -> ShapedIcon(if (item.folder.shared) Icons.Filled.FolderShared else Icons.Filled.Folder, MaterialShapes.Cookie6Sided, size + 4.dp, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
         is DriveItem.Doc -> {
             val thumb = thumbnailOf(c.files, item.file)
             if (thumb != null) {
@@ -799,7 +800,7 @@ private fun GridCell(
                 val thumb = (item as? DriveItem.Doc)?.let { thumbnailOf(c.files, it.file) }
                 when {
                     thumb != null -> Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    item is DriveItem.Dir -> Icon(Icons.Filled.Folder, null, Modifier.fillMaxSize(0.92f), tint = MaterialTheme.colorScheme.primary)
+                    item is DriveItem.Dir -> Icon(if (item.folder.shared) Icons.Filled.FolderShared else Icons.Filled.Folder, null, Modifier.fillMaxSize(0.92f), tint = MaterialTheme.colorScheme.primary)
                     item is DriveItem.Doc -> ShapedIcon(iconFor(item.file), MaterialShapes.Cookie4Sided, 64.dp, kindColor(item.file).copy(alpha = 0.16f), kindColor(item.file))
                 }
                 if (item.starred) Icon(Icons.Filled.Star, "Favorite", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp),
@@ -810,7 +811,7 @@ private fun GridCell(
                     fontWeight = FontWeight.Medium)
                 Text(
                     when (item) {
-                        is DriveItem.Dir -> "Folder"
+                        is DriveItem.Dir -> if (item.folder.shared) "Shared folder" else "Folder"
                         is DriveItem.Doc -> formatSize(item.file.size)
                     },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

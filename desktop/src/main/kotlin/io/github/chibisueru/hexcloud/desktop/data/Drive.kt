@@ -353,7 +353,7 @@ class Drive(
         val folderIds = items.filter { it.isDir }.associate { it.path to it.fileId.toString() }
         fun parentId(path: String) = parentOf(path).let { if (it == "/") null else folderIds[it] }
         val folders = items.filter { it.isDir }.map {
-            Folder(it.fileId.toString(), parentId(it.path), it.name, it.modified, starred = it.favorite, path = it.path)
+            Folder(it.fileId.toString(), parentId(it.path), it.name, it.modified, starred = it.favorite, path = it.path, shared = it.shared)
         }
         val files = items.filter { !it.isDir }.map {
             DriveFile(

@@ -36,6 +36,8 @@ data class Folder(
     val starred: Boolean = false,
     /** Where it is on the server, e.g. "/Movies/Series". */
     val path: String = "",
+    /** Shared with other people, or by someone else with this user. */
+    val shared: Boolean = false,
 )
 
 @Serializable

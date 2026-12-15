@@ -50,6 +50,8 @@ data class NcItem(
     val etag: String,
     val favorite: Boolean,
     val hasPreview: Boolean,
+    /** Shared with other people, or shared with this user by someone else (the top folder of the share). */
+    val shared: Boolean = false,
 ) {
     val name: String get() = path.trimEnd('/').substringAfterLast('/')
     val parent: String get() = parentOf(path)
@@ -239,6 +241,8 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
                 etag = prop.text(DAV, "getetag")?.trim('"') ?: "",
                 favorite = prop.text(OC, "favorite") == "1",
                 hasPreview = prop.text(NC, "has-preview") == "true",
+                shared = prop.child(OC, "share-types")?.getElementsByTagNameNS(OC, "share-type")?.length.let { (it ?: 0) > 0 } ||
+                    (prop.text(NC, "mount-type") == "shared" && prop.text(NC, "is-mount-root") == "true"),
             )
         }
         return out
@@ -506,7 +510,7 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
         private val XML = "application/xml; charset=utf-8".toMediaType()
         private val OCTET = "application/octet-stream".toMediaType()
         private const val PROPS = "<d:getlastmodified/><d:getcontentlength/><d:getcontenttype/><d:resourcetype/><d:getetag/>" +
-            "<oc:fileid/><oc:size/><oc:favorite/><nc:has-preview/>"
+            "<oc:fileid/><oc:size/><oc:favorite/><nc:has-preview/><oc:share-types/><nc:mount-type/><nc:is-mount-root/>"
 
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)

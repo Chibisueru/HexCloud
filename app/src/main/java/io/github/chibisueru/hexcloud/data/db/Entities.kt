@@ -19,6 +19,8 @@ data class FolderEntity(
     @ColumnInfo(defaultValue = "0") val starred: Boolean = false,
     /** Where it is on the server, e.g. "/Movies/Series". */
     @ColumnInfo(defaultValue = "") val path: String = "",
+    /** Shared with other people, or by someone else with this user. */
+    @ColumnInfo(defaultValue = "0") val shared: Boolean = false,
 )
 
 /**

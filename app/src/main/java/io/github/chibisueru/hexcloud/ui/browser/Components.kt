@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
@@ -135,15 +136,16 @@ fun FileVisual(file: FileEntity, modifier: Modifier, iconSize: Int = 24) {
 }
 
 @Composable
-private fun FolderVisual(modifier: Modifier, iconSize: Int = 24) {
+private fun FolderVisual(modifier: Modifier, iconSize: Int = 24, shared: Boolean = false) {
     val (bg, fg) = kindColors(null)
     Box(modifier.background(bg), contentAlignment = Alignment.Center) {
-        Icon(Icons.Default.Folder, null, tint = fg, modifier = Modifier.size(iconSize.dp))
+        // Shared folders have a person on the folder.
+        Icon(if (shared) Icons.Default.FolderShared else Icons.Default.Folder, if (shared) "Shared" else null, tint = fg, modifier = Modifier.size(iconSize.dp))
     }
 }
 
 private fun subtitle(item: DriveItem) = (if (item.starred) "★ " else "") + when (item) {
-    is DriveItem.Folder -> "Folder · ${formatDate(item.folder.createdAt)}"
+    is DriveItem.Folder -> (if (item.folder.shared) "Shared folder · " else "Folder · ") + formatDate(item.folder.createdAt)
     is DriveItem.File -> "${formatSize(item.file.size)} · ${formatDate(item.file.createdAt)}"
 }
 
@@ -166,7 +168,7 @@ fun DriveRow(item: DriveItem, compact: Boolean, first: Boolean, last: Boolean, s
             selected -> Box(Modifier.size(size).clip(MaterialShapes.Cookie9Sided.toShape()).background(c.primary), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, "Selected", Modifier.size(size / 2), tint = c.onPrimary)
             }
-            item is DriveItem.Folder -> FolderVisual(Modifier.size(size).clip(MaterialShapes.Cookie6Sided.toShape()), if (compact) 18 else 24)
+            item is DriveItem.Folder -> FolderVisual(Modifier.size(size).clip(MaterialShapes.Cookie6Sided.toShape()), if (compact) 18 else 24, item.folder.shared)
             item is DriveItem.File -> FileVisual(item.file, Modifier.size(size).clip(if (item.file.thumbRemoteId != null) RoundedCornerShape(if (compact) 8.dp else 14.dp) else MaterialShapes.Cookie4Sided.toShape()), if (compact) 18 else 24)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -193,7 +195,7 @@ fun DriveGridCell(item: DriveItem, onClick: () -> Unit, onMore: () -> Unit, onLo
     ) {
         val visual = Modifier.fillMaxWidth().aspectRatio(1.25f)
         when (item) {
-            is DriveItem.Folder -> FolderVisual(visual, 40)
+            is DriveItem.Folder -> FolderVisual(visual, 40, item.folder.shared)
             is DriveItem.File -> FileVisual(item.file, visual, 40)
         }
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +243,7 @@ fun ItemActions(
         Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val m = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
             when (item) {
-                is DriveItem.Folder -> FolderVisual(m)
+                is DriveItem.Folder -> FolderVisual(m, shared = item.folder.shared)
                 is DriveItem.File -> FileVisual(item.file, m)
             }
             Column(Modifier.padding(start = 16.dp)) {
@@ -375,7 +377,7 @@ fun DriveGalleryTile(item: DriveItem, onClick: () -> Unit, onMore: () -> Unit, o
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         when (item) {
-            is DriveItem.Folder -> FolderVisual(Modifier.fillMaxSize(), 36)
+            is DriveItem.Folder -> FolderVisual(Modifier.fillMaxSize(), 36, item.folder.shared)
             is DriveItem.File -> FileVisual(item.file, Modifier.fillMaxSize(), 36)
         }
         // Folders and files without a thumbnail need their name to be recognisable.

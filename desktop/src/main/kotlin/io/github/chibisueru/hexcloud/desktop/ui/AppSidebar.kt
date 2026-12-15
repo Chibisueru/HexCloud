@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.HorizontalDivider
@@ -116,7 +117,7 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
                         )
                     }) {
                         SidebarRow(
-                            if (atDrive && state.folderId == f.id) Icons.Outlined.FolderOpen else Icons.Outlined.Folder, f.name, 0,
+                            if (f.shared) Icons.Outlined.FolderShared else if (atDrive && state.folderId == f.id) Icons.Outlined.FolderOpen else Icons.Outlined.Folder, f.name, 0,
                             current = atDrive && state.folderId == f.id,
                             drop = rememberFolderDrop(c, state, drag, f.id, f.name),
                         ) { inDrive { state.openFolder(f.id) } }
@@ -160,7 +161,7 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
                         )
                     }) {
                         SidebarRow(
-                            if (atDrive && state.folderId == f.id) Icons.Outlined.FolderOpen else Icons.Outlined.Folder, f.name, depth,
+                            if (f.shared) Icons.Outlined.FolderShared else if (atDrive && state.folderId == f.id) Icons.Outlined.FolderOpen else Icons.Outlined.Folder, f.name, depth,
                             current = atDrive && state.folderId == f.id,
                             expander = if (hasChildren) open to toggle else null,
                             drop = rememberFolderDrop(c, state, drag, f.id, f.name, onLinger = if (hasChildren && !open) ({ state.expanded = state.expanded + f.id }) else null),

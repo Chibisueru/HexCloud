@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [FolderEntity::class, FileEntity::class, TransferEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -15,6 +15,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transfers(): TransferDao
 
     companion object {
+        /** v6: folders know whether they're shared. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `folders` ADD COLUMN `shared` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** v5 (Nextcloud): folders know their server path. The drive itself is reloaded from the server. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
