@@ -162,6 +162,9 @@ class MusicLibraryTest {
         assertEquals("Various artists", l.albums.first { it.name == "Mix" }.artist)
         assertEquals(listOf("2", "1"), l.albums.first { it.name == "Mix" }.songs.map { it.id })
         assertEquals(listOf("Solo", "Mix", "Unknown album"), sortAlbums(l.albums, SortChoice(LibrarySort.NAME, true)).map { it.name })
+        val dated = Library.build(files.mapIndexed { i, f -> f.copy(createdAt = listOf(5L, 1L, 3L, 9L)[i]) }, listOf(TrackFolder("f", null, "F")), MusicData(listOf("f"), tags = tags))
+        assertEquals(listOf("Mix", "Solo", "Unknown album"), sortAlbums(dated.albums, SortChoice(LibrarySort.ADDED, true)).map { it.name }) // newest song: 5, 3; unknown last
+        assertEquals(listOf("Solo", "Mix", "Unknown album"), sortAlbums(dated.albums, SortChoice(LibrarySort.ADDED)).map { it.name })
         assertEquals(listOf("X", "Y", "Unknown artist"), sortArtists(l.artists, SortChoice(LibrarySort.NAME)).map { it.name })
         assertEquals(listOf("4", "A", "B", "C"), sortSongs(l.songs, SortChoice(LibrarySort.TITLE)).map { it.title })
     }

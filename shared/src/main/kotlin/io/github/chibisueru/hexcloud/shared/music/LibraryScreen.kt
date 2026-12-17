@@ -388,7 +388,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
 
 private fun sortsOf(tab: LibraryTab) = when (tab) {
     LibraryTab.SONGS, LibraryTab.LIKED -> songSorts
-    LibraryTab.ALBUMS -> listOf(LibrarySort.NAME, LibrarySort.ARTIST, LibrarySort.YEAR, LibrarySort.COUNT)
+    LibraryTab.ALBUMS -> listOf(LibrarySort.NAME, LibrarySort.ARTIST, LibrarySort.YEAR, LibrarySort.ADDED, LibrarySort.COUNT)
     LibraryTab.ARTISTS, LibraryTab.FOLDERS -> listOf(LibrarySort.NAME, LibrarySort.COUNT)
     LibraryTab.PLAYLISTS -> listOf(LibrarySort.NAME, LibrarySort.ADDED, LibrarySort.COUNT)
 }

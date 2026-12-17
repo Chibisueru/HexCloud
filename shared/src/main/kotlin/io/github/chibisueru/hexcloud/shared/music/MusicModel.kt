@@ -286,6 +286,8 @@ fun sortAlbums(list: List<Album>, s: SortChoice): List<Album> {
             when (s.by) {
                 LibrarySort.ARTIST -> named<Album>({ it.artist }, s.reversed).then(name)
                 LibrarySort.YEAR -> measured<Album>({ it.year.toLong() }, s.reversed).then(name)
+                // When its newest song came: an album added to comes up again.
+                LibrarySort.ADDED -> measured<Album>({ a -> a.songs.maxOf { it.file.createdAt } }, s.reversed).then(name)
                 LibrarySort.COUNT -> measured<Album>({ it.songs.size.toLong() }, s.reversed).then(name)
                 else -> name
             },
