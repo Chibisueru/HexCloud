@@ -4,4 +4,6 @@
     <cache-path name="files" path="files/" />
     <!-- Folders zipped for sharing. -->
     <cache-path name="share" path="share/" />
+    <!-- Photos taken with "Take a photo", until they're uploaded. -->
+    <cache-path name="camera" path="camera/" />
 </paths>

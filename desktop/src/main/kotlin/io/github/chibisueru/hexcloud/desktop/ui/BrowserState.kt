@@ -50,6 +50,8 @@ class BrowserState(private val c: AppContainer) {
     var message by mutableStateOf<UiMessage?>(null)
     /** The file open in the viewer, plus the files you can step through with ←/→. */
     var viewing by mutableStateOf<Pair<DriveFile, List<DriveFile>>?>(null)
+    /** A Markdown file open for writing. */
+    var editing by mutableStateOf<io.github.chibisueru.hexcloud.shared.notes.DriveNote?>(null)
 
     val searching get() = query.isNotBlank()
 
@@ -181,9 +183,29 @@ class BrowserState(private val c: AppContainer) {
             is DriveItem.Doc -> {
                 if (special == Special.TRASH) return
                 c.drive.markOpened(item.id)
-                viewing = item.file to all.filterIsInstance<DriveItem.Doc>().map { it.file }
+                if (item.file.name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown") && item.file.remoteId.isNotEmpty()) editing = note(item.file.remoteId)
+                else viewing = item.file to all.filterIsInstance<DriveItem.Doc>().map { it.file }
             }
         }
+    }
+
+    private fun note(path: String) = io.github.chibisueru.hexcloud.shared.notes.DriveNote(c.scope, { c.cloud.client }, path, c.deviceName)
+
+    /** Makes "New note.md" in this folder and opens it. */
+    fun newNote() {
+        val folder = c.drive.pathOf(folderId)
+        c.scope.launch {
+            runCatching { io.github.chibisueru.hexcloud.shared.notes.DriveNote.createIn(c.cloud.client, folder) }
+                .onSuccess { path -> editing = note(path); runCatching { c.drive.syncNow() } }
+                .onFailure { message = UiMessage("Couldn't make the note: ${it.message}") }
+        }
+    }
+
+    /** Closes the open Markdown file, saving what's left. */
+    fun closeNote() {
+        val n = editing ?: return
+        editing = null
+        c.scope.launch { n.close(); runCatching { c.drive.syncNow() } }
     }
 
     /** Files, and folders as .tar.zst archives with everything in them. */

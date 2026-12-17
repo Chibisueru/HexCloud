@@ -74,6 +74,17 @@ class AppContainer(val context: Context) {
     val transferQueue = TransferQueue(scope, transfers, transferRunner, settings, network, TransferNotifications(context))
     val repository: DriveRepository = DriveRepository(context, dao, cloud, sync, transfers)
     val appLock = AppLock(scope, settings)
+    /** This phone's name, put after a kept copy of a note ("Plan (from Pixel)"). */
+    val deviceName: String = runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()?.ifBlank { null }
+        ?: android.os.Build.MODEL
+    /** Notes, kept here too so they work offline. */
+    val notes = io.github.chibisueru.hexcloud.shared.notes.NotesStore(
+        scope, java.io.File(context.filesDir, "notes.json"),
+        api = { if (cloud.signedIn) io.github.chibisueru.hexcloud.shared.notes.notesApiOf(cloud.client) else null }, device = deviceName,
+    )
+    /** A Markdown file from the drive, open for writing (over everything). */
+    val editingNote = kotlinx.coroutines.flow.MutableStateFlow<io.github.chibisueru.hexcloud.shared.notes.DriveNote?>(null)
+    fun driveNote(path: String) = io.github.chibisueru.hexcloud.shared.notes.DriveNote(scope, { cloud.client }, path, deviceName)
     /** The built-in music player (playback runs in MusicService). */
     val music by lazy {
         io.github.chibisueru.hexcloud.player.Music(context, { musicStore.data.value.tags[it] }) { id ->

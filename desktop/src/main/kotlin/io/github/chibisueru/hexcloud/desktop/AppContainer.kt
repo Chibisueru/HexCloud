@@ -1,5 +1,6 @@
 package io.github.chibisueru.hexcloud.desktop
 
+import io.github.chibisueru.hexcloud.shared.notes.notesApi
 import io.github.chibisueru.hexcloud.desktop.data.Drive
 import io.github.chibisueru.hexcloud.desktop.data.SettingsStore
 import io.github.chibisueru.hexcloud.desktop.nextcloud.Cloud
@@ -27,16 +28,26 @@ class AppContainer {
     /** The music library. */
     val musicCenter = io.github.chibisueru.hexcloud.shared.music.MusicCenter(scope, io.github.chibisueru.hexcloud.desktop.media.DesktopMusic(this))
 
+    /** This computer's name, put after a kept copy of a note ("Plan (from Laptop)"). */
+    val deviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.substringBefore('.')?.ifBlank { null } ?: "this computer"
+    /** Notes, kept here too so they work offline. */
+    val notes = io.github.chibisueru.hexcloud.shared.notes.NotesStore(
+        scope, java.io.File(AppDirs.data, "notes.json"),
+        api = { if (cloud.signedIn) cloud.client.notesApi() else null }, device = deviceName,
+    )
+
     /** The video on screen, if any: pauses when its window goes away. */
     @Volatile var video: io.github.chibisueru.hexcloud.desktop.media.MediaEngine? = null
 
     init {
         files.fileFor = { fileId -> drive.file(fileId.toString()) }
+        scope.launch { notes.load() }
         musicCenter.start()
         scope.launch {
             // Pick up changes made in the web interface, on phones or other computers.
             while (true) {
                 if (cloud.signedIn) runCatching { drive.refreshIfChanged() }
+                if (cloud.signedIn) runCatching { notes.sync() }
                 delay(30_000)
             }
         }
@@ -44,6 +55,6 @@ class AppContainer {
 
     /** Called when the window gets focus: check right away instead of waiting. */
     fun refreshSoon() {
-        if (cloud.signedIn) scope.launch { runCatching { drive.refreshIfChanged() } }
+        if (cloud.signedIn) scope.launch { runCatching { drive.refreshIfChanged() }; runCatching { notes.sync() } }
     }
 }

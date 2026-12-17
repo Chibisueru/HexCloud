@@ -1,5 +1,8 @@
 package io.github.chibisueru.hexcloud.desktop
 
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import io.github.chibisueru.hexcloud.desktop.ui.desktopNotesUi
 import io.github.chibisueru.hexcloud.desktop.ui.DragLabel
 import io.github.chibisueru.hexcloud.desktop.ui.AppSidebar
 import androidx.compose.ui.platform.LocalDensity
@@ -107,6 +110,7 @@ import java.io.File
 enum class Tab(val label: String, val selectedIcon: ImageVector, val icon: ImageVector) {
     FILES("Drive", Icons.Filled.Cloud, Icons.Outlined.Cloud),
     MUSIC("Music", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
+    NOTES("Notes", Icons.AutoMirrored.Filled.StickyNote2, Icons.AutoMirrored.Outlined.StickyNote2),
     /** Opened from the Drive tab. */
     TRANSFERS("Transfers", Icons.Filled.Download, Icons.Outlined.Download),
     SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
@@ -338,6 +342,7 @@ internal fun App(c: AppContainer, browser: BrowserState) {
     }
     var tab by remember { mutableStateOf(Tab.FILES) }
     val library = remember { LibraryState() }
+    val notesState = remember { io.github.chibisueru.hexcloud.shared.notes.NotesState() }
     val settingsState = remember { SettingsState() }
     val player = remember { PlayerSheet() }
     var sidebarWidth by remember { mutableStateOf(250.dp) }
@@ -367,6 +372,7 @@ internal fun App(c: AppContainer, browser: BrowserState) {
                 when (current) {
                     Tab.FILES -> BrowserScreen(c, browser, onTransfers = { tab = Tab.TRANSFERS })
                     Tab.MUSIC -> LibraryScreen(c.musicCenter, library)
+                    Tab.NOTES -> io.github.chibisueru.hexcloud.shared.notes.NotesScreen(c.notes, remember { desktopNotesUi(c) }, notesState)
                     Tab.TRANSFERS -> {
                         desktopMusicUi.backHandler(true) { tab = Tab.FILES }
                         TransfersScreen(c, onBack = { tab = Tab.FILES })
@@ -378,6 +384,10 @@ internal fun App(c: AppContainer, browser: BrowserState) {
                     )
                 }
             }
+        }
+        browser.editing?.let { note ->
+            desktopMusicUi.backHandler(true) { browser.closeNote() }
+            io.github.chibisueru.hexcloud.shared.notes.DriveNoteScreen(note, wide = true, onClose = { browser.closeNote() })
         }
         browser.viewing?.let { (file, siblings) ->
             Viewer(

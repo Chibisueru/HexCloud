@@ -98,7 +98,7 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
     Column(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         // ---- 1. The app's tabs ----
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(Tab.FILES, Tab.MUSIC, Tab.SETTINGS).forEach { t ->
+            listOf(Tab.FILES, Tab.MUSIC, Tab.NOTES, Tab.SETTINGS).forEach { t ->
                 val on = tab == t || (t == Tab.FILES && tab == Tab.TRANSFERS)
                 TabButton(if (on) t.selectedIcon else t.icon, t.label, on, Modifier.weight(1f)) { onTab(t) }
             }

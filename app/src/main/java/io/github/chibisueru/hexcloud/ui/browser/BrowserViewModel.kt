@@ -175,6 +175,13 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---- Actions (each takes one or many items) ----
 
+    /** Makes "New note.md" in this folder and opens it for writing. */
+    fun newNote() = launchSafely {
+        val path = io.github.chibisueru.hexcloud.shared.notes.DriveNote.createIn(c.cloud.client, repo.pathOf(currentFolderId.value))
+        c.editingNote.value = c.driveNote(path)
+        c.sync.requestSync()
+    }
+
     fun upload(uris: List<Uri>) = launchSafely {
         if (uris.isEmpty()) return@launchSafely
         repo.enqueueUploads(uris, currentFolderId.value)

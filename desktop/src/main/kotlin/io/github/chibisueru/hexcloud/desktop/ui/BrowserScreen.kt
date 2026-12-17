@@ -2,6 +2,7 @@
 
 package io.github.chibisueru.hexcloud.desktop.ui
 
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
@@ -348,17 +349,8 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (inTrash) androidx.compose.material3.FilledTonalButton({ emptyingTrash = true }, androidx.compose.material3.ButtonDefaults.shapes(), enabled = items.isNotEmpty()) { Text("Empty trash") }
-                        else if (canAdd) {
-                            UploadButton(
-                                onFiles = { Pickers.pickFiles().takeIf { it.isNotEmpty() }?.let { upload(c, state, it) } },
-                                onFolder = { Pickers.pickFolders("Upload folders (with everything inside)").takeIf { it.isNotEmpty() }?.let { upload(c, state, it) } },
-                            )
-                            androidx.compose.material3.FilledTonalButton({ newFolder = true }, androidx.compose.material3.ButtonDefaults.shapes()) {
-                                Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Text("  New folder")
-                            }
-                        }
                         if (selected.isNotEmpty()) {
-                            if (inTrash || canAdd) VerticalDivider(Modifier.height(28.dp).padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                            if (inTrash) VerticalDivider(Modifier.height(28.dp).padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                             if (inTrash) {
                                 Action(Icons.Filled.Restore, "Restore") { state.restore(selected) }
                                 Action(Icons.Filled.DeleteForever, "Delete forever") { deleting = selected }
@@ -446,6 +438,15 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                             }
                         }
                         SelectionBoxOverlay(box)
+                        // New folder, uploads and a new note: the + button, bottom right.
+                        if (canAdd) io.github.chibisueru.hexcloud.shared.ui.AddButton(listOf(
+                            io.github.chibisueru.hexcloud.shared.ui.AddAction("New folder", Icons.Filled.CreateNewFolder) { newFolder = true },
+                            io.github.chibisueru.hexcloud.shared.ui.AddAction("Upload files", Icons.Filled.Upload) { Pickers.pickFiles().takeIf { it.isNotEmpty() }?.let { upload(c, state, it) } },
+                            io.github.chibisueru.hexcloud.shared.ui.AddAction("Upload a folder", Icons.Outlined.FolderOpen) {
+                                Pickers.pickFolders("Upload folders (with everything inside)").takeIf { it.isNotEmpty() }?.let { upload(c, state, it) }
+                            },
+                            io.github.chibisueru.hexcloud.shared.ui.AddAction("New note", Icons.AutoMirrored.Filled.NoteAdd) { state.newNote() },
+                        ), Modifier.padding(end = 20.dp, bottom = 16.dp + under))
                         if (dropping) Surface(
                             shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
@@ -671,20 +672,6 @@ private fun SortMenu(current: SortMode, onPick: (SortMode) -> Unit) {
                 DropdownMenuItem(text = { Text(m.label) }, onClick = { onPick(m); open = false },
                     leadingIcon = { if (m == current) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
             }
-        }
-    }
-}
-
-@Composable
-private fun UploadButton(onFiles: () -> Unit, onFolder: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Button({ open = true }, androidx.compose.material3.ButtonDefaults.shapes()) { Icon(Icons.Filled.Upload, null, Modifier.size(18.dp)); Text("  Upload") }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text("Files…") }, onClick = { open = false; onFiles() },
-                leadingIcon = { Icon(Icons.Filled.Upload, null) })
-            DropdownMenuItem(text = { Text("Folders…") }, onClick = { open = false; onFolder() },
-                leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) })
         }
     }
 }

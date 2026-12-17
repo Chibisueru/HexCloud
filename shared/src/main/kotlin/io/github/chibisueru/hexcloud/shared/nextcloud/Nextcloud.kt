@@ -103,6 +103,28 @@ data class NcShare(
 /** Someone (or a group) a file can be shared with. */
 data class NcSharee(val kind: ShareKind, val shareWith: String, val name: String, val detail: String?)
 
+/** A note in the Notes app (it's a file too: [id] is its file ID, [path] where it is). */
+@Serializable
+data class NcNote(
+    val id: Long,
+    val etag: String = "",
+    val title: String = "",
+    val content: String = "",
+    val category: String = "",
+    val favorite: Boolean = false,
+    /** Seconds. */
+    val modified: Long = 0,
+    val readonly: Boolean = false,
+    @kotlinx.serialization.SerialName("internalPath") val path: String = "",
+)
+
+/** The Notes app's settings: where notes are and what ending their files get. */
+@Serializable
+data class NcNotesSettings(val notesPath: String = "Notes", val fileSuffix: String = ".md")
+
+/** The note changed on the server since [NcNote.etag] was read: here's how it is now. */
+class NoteChangedException(val current: NcNote) : IOException("The note was changed elsewhere")
+
 class NcException(message: String, val code: Int = 0) : IOException(message) {
     val unauthorized get() = code == 401
 }
@@ -353,6 +375,22 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
             }
         }
         if (!part.renameTo(dest)) { dest.delete(); if (!part.renameTo(dest)) throw IOException("Couldn't save ${dest.name}") }
+    }
+
+    /** A text file's text and its etag (version). */
+    suspend fun readText(path: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        call(request(fileUrl(path)).get().build()).use { r -> r.body.string() to (r.header("ETag") ?: r.header("OC-ETag") ?: "").trim('"') }
+    }
+
+    /**
+     * Writes a text file; its new etag. [ifMatch]: only if it's still at that version, [create]:
+     * only if there's no file there yet. Either refused throws [NcException] with code 412.
+     */
+    suspend fun writeText(path: String, text: String, ifMatch: String? = null, create: Boolean = false): String = withContext(Dispatchers.IO) {
+        val b = request(fileUrl(path)).put(text.toRequestBody("text/markdown; charset=utf-8".toMediaType()))
+        if (!ifMatch.isNullOrEmpty()) b.header("If-Match", "\"$ifMatch\"")
+        if (create) b.header("If-None-Match", "*")
+        call(b.build()).use { r -> (r.header("ETag") ?: r.header("OC-ETag") ?: "").trim('"') }
     }
 
     /** A preview image (PNG/JPEG bytes), or null if the server has none for this file. */
@@ -614,6 +652,62 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
         val exact = data["exact"]?.jsonObject
         (list(exact, "users") + list(exact, "groups") + list(data, "users") + list(data, "groups"))
             .distinctBy { it.kind to it.shareWith }.filter { it.kind != ShareKind.USER || it.shareWith != account.user }
+    }
+
+    // ---- Notes ----
+
+    private fun notesUrl(path: String) = "${account.server}/index.php/apps/notes/api/v1/$path"
+    private val noteJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+    private fun notesCall(req: Request.Builder): String =
+        http.newCall(req.header("Authorization", auth).header("User-Agent", USER_AGENT).header("Accept", "application/json").build()).execute().use { r ->
+            val text = r.body.string()
+            if (r.code == 412) throw NoteChangedException(noteJson.decodeFromString(NcNote.serializer(), text))
+            if (!r.isSuccessful) {
+                val msg = runCatching { json.parseToJsonElement(text).jsonObject["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                throw NcException(when (r.code) {
+                    401 -> "Signed out by the server. Sign in again."
+                    404 -> msg ?: "The Notes app isn't on the server, or the note is gone"
+                    else -> msg ?: "Server error ${r.code}"
+                }, r.code)
+            }
+            text
+        }
+
+    /** Every note, with its text. */
+    suspend fun notes(): List<NcNote> = withContext(Dispatchers.IO) {
+        noteJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(NcNote.serializer()), notesCall(Request.Builder().url(notesUrl("notes")).get()))
+    }
+
+    suspend fun note(id: Long): NcNote = withContext(Dispatchers.IO) {
+        noteJson.decodeFromString(NcNote.serializer(), notesCall(Request.Builder().url(notesUrl("notes/$id")).get()))
+    }
+
+    private fun noteBody(title: String?, content: String?, category: String?, favorite: Boolean?, modified: Long?) =
+        JsonObject(buildMap {
+            title?.let { put("title", kotlinx.serialization.json.JsonPrimitive(it)) }
+            content?.let { put("content", kotlinx.serialization.json.JsonPrimitive(it)) }
+            category?.let { put("category", kotlinx.serialization.json.JsonPrimitive(it)) }
+            favorite?.let { put("favorite", kotlinx.serialization.json.JsonPrimitive(it)) }
+            modified?.let { put("modified", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }).toString().toRequestBody("application/json".toMediaType())
+
+    suspend fun createNote(title: String, content: String, category: String, favorite: Boolean = false, modified: Long? = null): NcNote = withContext(Dispatchers.IO) {
+        noteJson.decodeFromString(NcNote.serializer(), notesCall(Request.Builder().url(notesUrl("notes")).post(noteBody(title, content, category, favorite, modified))))
+    }
+
+    /** Saves what's given, if the note is still at [etag]; otherwise [NoteChangedException] with how it is now. */
+    suspend fun updateNote(id: Long, etag: String?, title: String? = null, content: String? = null, category: String? = null,
+                           favorite: Boolean? = null, modified: Long? = null): NcNote = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(notesUrl("notes/$id")).put(noteBody(title, content, category, favorite, modified))
+        if (!etag.isNullOrEmpty()) req.header("If-Match", "\"$etag\"")
+        noteJson.decodeFromString(NcNote.serializer(), notesCall(req))
+    }
+
+    suspend fun deleteNote(id: Long) = withContext(Dispatchers.IO) { notesCall(Request.Builder().url(notesUrl("notes/$id")).delete()); Unit }
+
+    suspend fun notesSettings(): NcNotesSettings = withContext(Dispatchers.IO) {
+        noteJson.decodeFromString(NcNotesSettings.serializer(), notesCall(Request.Builder().url(notesUrl("settings")).get()))
     }
 
     suspend fun revokeAppPassword() = withContext(Dispatchers.IO) {

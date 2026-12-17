@@ -2,6 +2,8 @@
 
 package io.github.chibisueru.hexcloud.ui.browser
 
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
@@ -164,7 +166,6 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var actionsFor by remember { mutableStateOf<DriveItem?>(null) }
-    var showCreateSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showViewMenu by remember { mutableStateOf(false) }
     val viewMode = settings?.viewMode ?: ViewMode.LIST
@@ -217,6 +218,13 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
         }
     }
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    // "Take a photo": the camera app saves it to [photo], which is then uploaded here.
+    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = photo
+        photo = null
+        if (ok && uri != null) vm.upload(listOf(uri))
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vm.upload(uris)
         if (uris.isNotEmpty() &&
@@ -231,12 +239,16 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     fun open(item: DriveItem) = when {
         inTrash -> actionsFor = item // trashed items can only be restored or deleted
         item is DriveItem.Folder -> vm.openFolder(item.id)
+        // Markdown opens for writing.
+        item is DriveItem.File && item.name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown") && item.file.remoteId.isNotEmpty() ->
+            context.container.editingNote.value = context.container.driveNote(item.file.remoteId)
         else -> onOpenFile(item.id)
     }
     /** Tap: toggles while selecting, opens otherwise. Long press: selects. */
     fun onClick(item: DriveItem) { if (!vm.tap(item, long = false)) open(item) }
     fun onLongClick(item: DriveItem) { vm.tap(item, long = true) }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         // The bottom navigation bar (in MainScreen) already handles the bottom inset.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
@@ -346,7 +358,6 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                             else Bubbles(Modifier.weight(1f), PaddingValues(horizontal = 4.dp))
                             when {
                                 inTrash -> TextButton({ dialog = Dialog.EmptyTrash }, enabled = !items.isNullOrEmpty()) { Text("Empty trash") }
-                                !searching && special == null -> FilledIconButton({ showCreateSheet = true }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Add, "New") }
                             }
                             ViewAndSort()
                             if (!searching) IconButton({ vm.setSearchActive(true) }, IconButtonDefaults.shapes()) { Icon(Icons.Default.Search, "Search") }
@@ -363,7 +374,6 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
                         inTrash -> FilledTonalButton({ dialog = Dialog.EmptyTrash }, ButtonDefaults.shapes(), enabled = !items.isNullOrEmpty()) { Text("Empty trash") }
-                        !searching && special == null -> Button({ showCreateSheet = true }, ButtonDefaults.shapes()) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text("  New") }
                     }
                     val n = items?.size ?: 0
                     Text(
@@ -433,27 +443,25 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
         }
         }
     }
-
-    if (showCreateSheet) {
-        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showCreateSheet = false }, sheetState = state) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-                SheetAction(Icons.Default.UploadFile, "Upload files", onClick = {
-                    showCreateSheet = false
-                    context.container.appLock.allowExternalActivity()
-                    picker.launch(arrayOf("*/*"))
-                })
-                SheetAction(Icons.Default.DriveFolderUpload, "Upload a folder", onClick = {
-                    showCreateSheet = false
-                    context.container.appLock.allowExternalActivity()
-                    folderPicker.launch(null)
-                })
-                SheetAction(Icons.Default.CreateNewFolder, "New folder", onClick = {
-                    showCreateSheet = false
-                    dialog = Dialog.NewFolder
-                })
-            }
-        }
+    // New folder, uploads, a photo and a new note: the + button, bottom right, over the dock's corner.
+    if (!searching && special == null && !selecting) io.github.chibisueru.hexcloud.shared.ui.AddButton(listOf(
+        io.github.chibisueru.hexcloud.shared.ui.AddAction("New folder", Icons.Default.CreateNewFolder) { dialog = Dialog.NewFolder },
+        io.github.chibisueru.hexcloud.shared.ui.AddAction("Upload files", Icons.Default.UploadFile) {
+            context.container.appLock.allowExternalActivity(); picker.launch(arrayOf("*/*"))
+        },
+        io.github.chibisueru.hexcloud.shared.ui.AddAction("Upload a folder", Icons.Default.DriveFolderUpload) {
+            context.container.appLock.allowExternalActivity(); folderPicker.launch(null)
+        },
+        io.github.chibisueru.hexcloud.shared.ui.AddAction("Take a photo", Icons.Default.PhotoCamera) {
+            val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+            val name = "Photo " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss")) + ".jpg"
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", java.io.File(dir, name))
+            photo = uri
+            context.container.appLock.allowExternalActivity()
+            camera.launch(uri)
+        },
+        io.github.chibisueru.hexcloud.shared.ui.AddAction("New note", Icons.AutoMirrored.Filled.NoteAdd) { vm.newNote() },
+    ), Modifier.padding(end = 16.dp, bottom = 16.dp + LocalBottomSpace.current))
     }
 
     actionsFor?.let { item ->
