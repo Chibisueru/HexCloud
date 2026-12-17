@@ -6,19 +6,23 @@ import kotlinx.serialization.Serializable
  * What was decided about songs that look like copies, by file ID, so it holds across rescans,
  * moves and renames, and on every device. Each entry is one group of files.
  */
-@Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = DupeDecisions.Serializer::class)
 data class DupeDecisions(
     /** Kept all as one song: the library shows one, and plays the copy that suits. */
     val merged: List<List<String>> = emptyList(),
     /** Not the same song: never suggested together again. */
     val notDupes: List<List<String>> = emptyList(),
+    @kotlinx.serialization.Transient val extra: kotlinx.serialization.json.JsonObject = NoExtra,
 ) {
+    object Serializer : KeepUnknown<DupeDecisions>(generatedSerializer(), { it.extra }, { v, e -> v.copy(extra = e) })
     val isEmpty get() = merged.isEmpty() && notDupes.isEmpty()
 
     /** Without files that are gone; a group left with one file means nothing any more. */
-    fun pruned(fileIds: Set<String>) = DupeDecisions(
-        merged.map { g -> g.filter { it in fileIds } }.filter { it.size > 1 },
-        notDupes.map { g -> g.filter { it in fileIds } }.filter { it.size > 1 },
+    fun pruned(fileIds: Set<String>) = copy(
+        merged = merged.map { g -> g.filter { it in fileIds } }.filter { it.size > 1 },
+        notDupes = notDupes.map { g -> g.filter { it in fileIds } }.filter { it.size > 1 },
     )
 
     fun merge(group: Collection<String>): DupeDecisions {

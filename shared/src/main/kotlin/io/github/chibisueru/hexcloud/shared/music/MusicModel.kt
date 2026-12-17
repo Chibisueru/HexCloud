@@ -8,7 +8,9 @@ val audioExtensions = setOf("mp3", "flac", "opus", "ogg", "oga", "m4a", "m4b", "
 // ---- Kept in the drive index, so every device has it ----
 
 /** The music library's own data. `null` in an index means it was written by a version without it. */
-@Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = MusicData.Serializer::class)
 data class MusicData(
     /** Drive folders to look for music in (with everything inside); [ROOT] is the whole drive. */
     val folders: List<String> = emptyList(),
@@ -24,7 +26,10 @@ data class MusicData(
     val likedAt: Map<String, Long> = emptyMap(),
     /** What was decided about duplicates. */
     val dupes: DupeDecisions = DupeDecisions(),
+    /** Fields a newer version wrote that this one doesn't know; written back as they came. */
+    @kotlinx.serialization.Transient val extra: kotlinx.serialization.json.JsonObject = NoExtra,
 ) {
+    object Serializer : KeepUnknown<MusicData>(generatedSerializer(), { it.extra }, { v, e -> v.copy(extra = e) })
     val isEmpty get() = folders.isEmpty() && playlists.isEmpty() && tags.isEmpty() && liked.isNullOrEmpty() && dupes.isEmpty
 
     companion object {
@@ -47,8 +52,10 @@ data class MusicData(
             }
             // The later time when both sides liked a song (it was unliked and liked again on one).
             val times = (local.likedAt.keys + remote.likedAt.keys).associateWith { maxOf(local.likedAt[it] ?: 0, remote.likedAt[it] ?: 0) }
+            // Fields only a newer version knows: the other device's as they are now, over this one's.
             return MusicData(folders.keys.toList(), playlists.values.toList(), local.tags + remote.tags, liked,
-                times.filterKeys { liked == null || it in liked }, DupeDecisions.merge3(b.dupes, local.dupes, remote.dupes))
+                times.filterKeys { liked == null || it in liked }, DupeDecisions.merge3(b.dupes, local.dupes, remote.dupes).copy(extra = remote.dupes.extra),
+                kotlinx.serialization.json.JsonObject(local.extra + remote.extra))
         }
 
         /** This device changed nothing: takes [remote], keeping tags only read here so far. */
@@ -71,16 +78,28 @@ data class MusicData(
     fun pruned(fileIds: Set<String>) = copy(tags = tags.filterKeys { it in fileIds }, liked = liked?.filter { it in fileIds }, likedAt = likedAt.filterKeys { it in fileIds }, dupes = dupes.pruned(fileIds))
 }
 
-@Serializable
-data class Playlist(val id: String, val name: String, val createdAt: Long, val songs: List<String> = emptyList())
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = Playlist.Serializer::class)
+data class Playlist(
+    val id: String, val name: String, val createdAt: Long, val songs: List<String> = emptyList(),
+    @kotlinx.serialization.Transient val extra: kotlinx.serialization.json.JsonObject = NoExtra,
+) {
+    object Serializer : KeepUnknown<Playlist>(generatedSerializer(), { it.extra }, { v, e -> v.copy(extra = e) })
+}
 
-@Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = SongTags.Serializer::class)
 data class SongTags(
     val title: String? = null, val artist: String? = null, val album: String? = null, val albumArtist: String? = null,
     val track: Int = 0, val disc: Int = 0, val year: Int = 0, val genre: String? = null, val durationMs: Long = 0,
     /** Names the cover picture; songs with the same picture share it. */
     val cover: String? = null,
-)
+    @kotlinx.serialization.Transient val extra: kotlinx.serialization.json.JsonObject = NoExtra,
+) {
+    object Serializer : KeepUnknown<SongTags>(generatedSerializer(), { it.extra }, { v, e -> v.copy(extra = e) })
+}
 
 // ---- What the screens show ----
 
