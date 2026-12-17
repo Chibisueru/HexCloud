@@ -165,7 +165,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     val pager = rememberPages(special?.let { it.ordinal + 1 } ?: 0, Special.entries.size + 1) { page ->
         if (!searching) if (page == 0) vm.showDrive() else vm.openSpecial(Special.entries[page - 1])
     }
-    val selecting = selection.isNotEmpty()
+    val selecting = !selection.isEmpty
 
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
@@ -203,8 +203,8 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
         else -> onOpenFile(item.id)
     }
     /** Tap: toggles while selecting, opens otherwise. Long press: selects. */
-    fun onClick(item: DriveItem) = if (selecting) vm.toggleSelected(item) else open(item)
-    fun onLongClick(item: DriveItem) = vm.toggleSelected(item)
+    fun onClick(item: DriveItem) { if (!vm.tap(item, long = false)) open(item) }
+    fun onLongClick(item: DriveItem) { vm.tap(item, long = true) }
 
     Scaffold(
         // The bottom navigation bar (in MainScreen) already handles the bottom inset.

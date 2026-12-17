@@ -12,6 +12,7 @@ import io.github.chibisueru.hexcloud.desktop.data.SortMode
 import io.github.chibisueru.hexcloud.desktop.data.folderSortKey
 import io.github.chibisueru.hexcloud.desktop.data.sortFiles
 import io.github.chibisueru.hexcloud.desktop.data.sortFolders
+import io.github.chibisueru.hexcloud.shared.ui.Selection
 import kotlinx.coroutines.launch
 
 sealed interface DriveItem {
@@ -44,9 +45,8 @@ class BrowserState(private val c: AppContainer) {
     var special by mutableStateOf<Special?>(null)
         private set
     var query by mutableStateOf("")
-    var selection by mutableStateOf<Set<String>>(emptySet())
-    /** Anchor for shift-click range selection. */
-    var anchor by mutableStateOf<String?>(null)
+    /** What's picked, and where a Shift-click range starts. */
+    var selection by mutableStateOf(Selection.NONE)
     var message by mutableStateOf<UiMessage?>(null)
     /** The file open in the viewer, plus the files you can step through with ←/→. */
     var viewing by mutableStateOf<Pair<DriveFile, List<DriveFile>>?>(null)
@@ -83,7 +83,7 @@ class BrowserState(private val c: AppContainer) {
     private fun updateHistory() { canGoBack = back.isNotEmpty(); canGoForward = forward.isNotEmpty() }
 
     private fun go(p: Place) {
-        folderId = p.folderId; special = p.special; query = ""; selection = emptySet(); anchor = null
+        folderId = p.folderId; special = p.special; query = ""; selection = Selection.NONE
         if (p.special == null) c.drive.refreshFolder(p.folderId)
         updateHistory()
     }
@@ -142,7 +142,7 @@ class BrowserState(private val c: AppContainer) {
 
     fun openFolder(id: String?) {
         if (id != folderId || special != null) leave()
-        folderId = id; special = null; query = ""; selection = emptySet(); anchor = null
+        folderId = id; special = null; query = ""; selection = Selection.NONE
         // Its place in the tree shows, opened up.
         if (id != null) expanded = expanded + path(c.drive.index.value).map { it.id }
         // Files added outside Nextcloud (e.g. straight onto an external disk) show up once the server looks.
@@ -152,12 +152,12 @@ class BrowserState(private val c: AppContainer) {
     fun openSpecial(s: Special) {
         // (The open folder stays, to come back to.)
         if (special != s) leave()
-        special = s; query = ""; selection = emptySet(); anchor = null
+        special = s; query = ""; selection = Selection.NONE
         if (s == Special.TRASH) c.drive.requestSync()
     }
 
     /** Back from Favorites and such, to the folder that was open. */
-    fun showDrive() { if (special != null) leave(); special = null; query = ""; selection = emptySet(); anchor = null }
+    fun showDrive() { if (special != null) leave(); special = null; query = ""; selection = Selection.NONE }
 
     fun goUp(idx: DriveIndex) {
         when {
@@ -190,7 +190,7 @@ class BrowserState(private val c: AppContainer) {
     fun download(list: List<DriveItem>) {
         if (list.isEmpty()) return
         c.transfers.download(list.fileIds(), list.folderIds())
-        selection = emptySet()
+        selection = Selection.NONE
         val into = c.settings.current.downloadFolder.name
         val folders = list.filterIsInstance<DriveItem.Dir>()
         message = UiMessage(when {
@@ -203,7 +203,7 @@ class BrowserState(private val c: AppContainer) {
     fun move(list: List<DriveItem>, target: String?) {
         val names = count(list)
         val skipped = c.drive.move(list.fileIds(), list.folderIds(), target)
-        selection = emptySet()
+        selection = Selection.NONE
         message = if (skipped > 0) UiMessage("Can't move a folder into itself")
         else UiMessage("Moved $names to ${target?.let { c.drive.folder(it)?.name } ?: "My Drive"}")
     }
@@ -215,20 +215,20 @@ class BrowserState(private val c: AppContainer) {
 
     fun setStarred(list: List<DriveItem>, starred: Boolean) {
         c.drive.setStarred(list.map { it.id }, starred)
-        selection = emptySet()
+        selection = Selection.NONE
         message = UiMessage(if (starred) "Added ${count(list)} to Favorites" else "Removed ${count(list)} from Favorites")
     }
 
     fun trash(list: List<DriveItem>) {
         val files = list.fileIds(); val folders = list.folderIds()
         c.drive.trash(files, folders)
-        selection = emptySet()
+        selection = Selection.NONE
         message = UiMessage("Moved ${count(list)} to the trash", "Undo") { c.drive.restore(files, folders) }
     }
 
     fun restore(list: List<DriveItem>) {
         c.drive.restore(list.fileIds(), list.folderIds())
-        selection = emptySet()
+        selection = Selection.NONE
         message = UiMessage("Restored ${count(list)}")
     }
 
@@ -240,7 +240,7 @@ class BrowserState(private val c: AppContainer) {
         } catch (e: Exception) {
             message = UiMessage(e.message ?: "Couldn't delete")
         }
-        selection = emptySet()
+        selection = Selection.NONE
     }
 
     fun emptyTrash() = c.scope.launch {

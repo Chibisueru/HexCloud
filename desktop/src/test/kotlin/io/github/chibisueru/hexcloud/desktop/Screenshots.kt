@@ -79,8 +79,8 @@ fun main(args: Array<String>) {
         shot("files-light", 1)
         shot("files-grid-dark", 2) { c.settings.update { it.copy(viewMode = ViewMode.GRID) } }
         c.settings.update { it.copy(viewMode = ViewMode.LIST) }
-        shot("files-selected-light", 1) { browser.selection = setOf("f1", "f3") }
-        browser.selection = emptySet()
+        shot("files-selected-light", 1) { browser.selection = io.github.chibisueru.hexcloud.shared.ui.Selection(setOf("f1", "f3")) }
+        browser.selection = io.github.chibisueru.hexcloud.shared.ui.Selection.NONE
         shot("files-folder-dark", 2) { browser.openFolder(c.drive.liveFolders().first { it.name == "Photos" }.id) }
         shot("files-trash-light", 1) { browser.openSpecial(io.github.chibisueru.hexcloud.desktop.ui.Special.FAVORITES) }
     } else {

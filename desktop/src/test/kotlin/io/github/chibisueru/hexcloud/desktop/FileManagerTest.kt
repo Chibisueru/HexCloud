@@ -111,7 +111,7 @@ class FileManagerTest {
         }
         scene.sendPointerEvent(PointerEventType.Move, row); frames(2)
         click()
-        assertEquals(setOf(folder), state.selection, "a click selects")
+        assertEquals(setOf(folder), state.selection.ids, "a click selects")
         assertEquals(null, state.folderId, "a click doesn't open")
         click()
         assertEquals(folder, state.folderId, "a double click opens")

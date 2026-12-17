@@ -149,6 +149,7 @@ import io.github.chibisueru.hexcloud.desktop.data.formatDate
 import io.github.chibisueru.hexcloud.desktop.data.formatSize
 import io.github.chibisueru.hexcloud.desktop.data.kindOf
 import io.github.chibisueru.hexcloud.desktop.data.sortFolders
+import io.github.chibisueru.hexcloud.shared.ui.Selection
 import io.github.chibisueru.hexcloud.shared.ui.ShapedIcon
 import io.github.chibisueru.hexcloud.shared.ui.bouncy
 import kotlinx.coroutines.launch
@@ -204,23 +205,13 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     fun click(item: DriveItem) {
         focus.requestFocus()
         val mods = windowInfo.keyboardModifiers
-        when {
-            mods.isCtrlDown || (AppDirs.isMac && mods.isMetaDown) -> {
-                state.selection = if (item.id in state.selection) state.selection - item.id else state.selection + item.id
-                state.anchor = item.id
-            }
-            mods.isShiftDown && state.anchor != null -> {
-                val a = items.indexOfFirst { it.id == state.anchor }
-                val b = items.indexOf(item)
-                if (a >= 0 && b >= 0) state.selection = items.subList(minOf(a, b), maxOf(a, b) + 1).map { it.id }.toSet()
-            }
-            else -> {
-                val now = System.currentTimeMillis()
-                val double = lastClick?.let { (id, at) -> id == item.id && now - at < 450 } == true
-                state.selection = setOf(item.id); state.anchor = item.id
-                lastClick = if (double) null else item.id to now
-                if (double) state.open(item, items)
-            }
+        val ctrl = mods.isCtrlDown || (AppDirs.isMac && mods.isMetaDown)
+        state.selection = state.selection.click(item.id, items.map { it.id }, ctrl, mods.isShiftDown)
+        if (!ctrl && !mods.isShiftDown) {
+            val now = System.currentTimeMillis()
+            val double = lastClick?.let { (id, at) -> id == item.id && now - at < 450 } == true
+            lastClick = if (double) null else item.id to now
+            if (double) state.open(item, items)
         }
         lead = item.id
     }
@@ -228,11 +219,9 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     /** Arrow keys: moves the selection by [delta] items; with Shift it grows from the anchor. */
     fun step(delta: Int, extend: Boolean) {
         if (items.isEmpty()) return
-        val from = items.indexOfFirst { it.id == (lead ?: state.anchor) }
+        val from = items.indexOfFirst { it.id == (lead ?: state.selection.anchor) }
         val to = if (from < 0) (if (delta > 0) 0 else items.lastIndex) else (from + delta).coerceIn(0, items.lastIndex)
-        val anchor = items.indexOfFirst { it.id == state.anchor }
-        if (extend && anchor >= 0) state.selection = items.subList(minOf(anchor, to), maxOf(anchor, to) + 1).map { it.id }.toSet()
-        else { state.selection = setOf(items[to].id); state.anchor = items[to].id }
+        state.selection = if (extend) state.selection.range(items.map { it.id }, items[to].id) else state.selection.only(items[to].id)
         lead = items[to].id
         scope.launch {
             if (settings.viewMode == ViewMode.GRID || settings.viewMode == ViewMode.LARGE_GRID) {
@@ -254,7 +243,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
 
     fun menuFor(item: DriveItem): List<ContextMenuItem> {
         val list = targets(item)
-        if (item.id !in state.selection) { state.selection = setOf(item.id); state.anchor = item.id }
+        if (item.id !in state.selection) state.selection = state.selection.only(item.id)
         if (inTrash) return listOf(
             ContextMenuItem("Restore") { state.restore(list) },
             ContextMenuItem("Delete forever…") { deleting = list },
@@ -299,7 +288,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                     e.isAltPressed && e.key == Key.DirectionLeft -> { state.goBack(); true }
                     e.isAltPressed && e.key == Key.DirectionRight -> { state.goForward(); true }
                     e.isAltPressed && e.key == Key.DirectionUp -> { state.goUp(idx); true }
-                    mod(e) && e.key == Key.A -> { state.selection = items.map { it.id }.toSet(); true }
+                    mod(e) && e.key == Key.A -> { state.selection = state.selection.all(items.map { it.id }); true }
                     mod(e) && e.key == Key.F -> { searchFocus.requestFocus(); true }
                     mod(e) && e.isShiftPressed && e.key == Key.N && canAdd -> { newFolder = true; true }
                     e.key == Key.F5 -> { c.refreshSoon(); true }
@@ -309,7 +298,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                     e.key == Key.DirectionLeft && grid -> { step(-1, e.isShiftPressed); true }
                     e.key == Key.MoveHome -> { step(-items.size, e.isShiftPressed); true }
                     e.key == Key.MoveEnd -> { step(items.size, e.isShiftPressed); true }
-                    e.key == Key.Escape -> { if (state.selection.isNotEmpty()) state.selection = emptySet() else state.goUp(idx); true }
+                    e.key == Key.Escape -> { if (!state.selection.isEmpty) state.selection = Selection.NONE else state.goUp(idx); true }
                     e.key == Key.Backspace -> { state.goUp(idx); true }
                     e.key == Key.Enter && selected.size == 1 -> { state.open(selected[0], items); true }
                     e.key == Key.Delete && selected.isNotEmpty() -> { if (inTrash) deleting = selected else state.trash(selected); true }
@@ -389,7 +378,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                             .then(if (dropping) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
                                 .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
                             // A click on empty space clears the selection.
-                            .pointerInput(Unit) { detectTapGestures { state.selection = emptySet(); focus.requestFocus() } },
+                            .pointerInput(Unit) { detectTapGestures { state.selection = Selection.NONE; focus.requestFocus() } },
                     ) {
                         if (items.isEmpty()) {
                             when {
@@ -571,7 +560,7 @@ private fun SearchBox(state: BrowserState, focus: FocusRequester, onDone: () -> 
             Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 if (state.query.isEmpty()) Text("Search (Ctrl+F)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 BasicTextField(
-                    state.query, { state.query = it; state.selection = emptySet() },
+                    state.query, { state.query = it; state.selection = Selection.NONE },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

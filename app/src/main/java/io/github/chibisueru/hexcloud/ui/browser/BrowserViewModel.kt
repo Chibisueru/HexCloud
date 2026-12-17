@@ -1,5 +1,6 @@
 package io.github.chibisueru.hexcloud.ui.browser
 
+import io.github.chibisueru.hexcloud.shared.ui.Selection
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -60,8 +61,8 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
     val special = MutableStateFlow<Special?>(null)
     val query = MutableStateFlow("")
     val searchActive = MutableStateFlow(false)
-    /** IDs of selected items; non-empty means selection mode. */
-    val selection = MutableStateFlow<Set<String>>(emptySet())
+    /** The picked items; any means selection mode. */
+    val selection = MutableStateFlow(Selection.NONE)
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -132,7 +133,7 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
         special.value = null
         searchActive.value = false
         query.value = ""
-        selection.value = emptySet()
+        selection.value = Selection.NONE
         // Files added outside Nextcloud (e.g. straight onto an external disk) show up once the server looks.
         viewModelScope.launch { c.sync.refreshFolder(c.repository.pathOf(id)) }
     }
@@ -140,12 +141,12 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
     fun openSpecial(s: Special) {
         // (The open folder stays, to come back to.)
         special.value = s
-        selection.value = emptySet()
+        selection.value = Selection.NONE
         if (s == Special.TRASH) launchSafely { repo.purgeOldTrash() }
     }
 
     /** Back from Favorites and such, to the folder that was open. */
-    fun showDrive() { special.value = null; selection.value = emptySet() }
+    fun showDrive() { special.value = null; selection.value = Selection.NONE }
 
     fun goUp() {
         if (special.value != null) showDrive() else openFolder(path.value.lastOrNull()?.parentId)
@@ -162,9 +163,10 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---- Selection ----
 
-    fun toggleSelected(item: DriveItem) = selection.update { if (item.id in it) it - item.id else it + item.id }
-    fun selectAll() { selection.value = items.value.orEmpty().map { it.id }.toSet() }
-    fun clearSelection() { selection.value = emptySet() }
+    /** A tap ([long]: a long press); false when it should open the item instead. */
+    fun tap(item: DriveItem, long: Boolean): Boolean = selection.value.tap(item.id, long)?.also { selection.value = it } != null
+    fun selectAll() { selection.update { it.all(items.value.orEmpty().map { i -> i.id }) } }
+    fun clearSelection() { selection.value = Selection.NONE }
     fun selectedItems(): List<DriveItem> = items.value.orEmpty().filter { it.id in selection.value }
 
     private fun List<DriveItem>.fileIds() = filterIsInstance<DriveItem.File>().map { it.id }

@@ -137,7 +137,7 @@ private fun sizeOf(c: AppContainer, items: List<DriveItem>): Long {
  */
 fun Modifier.dragItem(c: AppContainer, state: BrowserState, drag: DragUi, item: DriveItem, all: () -> List<DriveItem>, enabled: Boolean = true): Modifier =
     if (!enabled) this else dragAndDropSource { offset: Offset ->
-        if (item.id !in state.selection) { state.selection = setOf(item.id); state.anchor = item.id }
+        if (item.id !in state.selection) state.selection = state.selection.only(item.id)
         val list = all().filter { it.id in state.selection }.ifEmpty { listOf(item) }
         drag.items = list
         DragAndDropTransferData(
