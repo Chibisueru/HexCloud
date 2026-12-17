@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.github.chibisueru.hexcloud.shared.nextcloud.NcAccount
 import io.github.chibisueru.hexcloud.shared.nextcloud.Nextcloud
+import io.github.chibisueru.hexcloud.shared.nextcloud.ShareKind
+import io.github.chibisueru.hexcloud.shared.nextcloud.SharePermission
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
@@ -39,6 +41,7 @@ class NextcloudClientTest {
         val auth = ex.requestHeaders.getFirst("Authorization")
         if (auth != "Basic " + Base64.getEncoder().encodeToString("chi bis:secret".toByteArray())) return reply(ex, 401, "")
         val body = ex.requestBody.readBytes()
+        if (path.startsWith("/ocs/v2.php/apps/files_sharing/api/v1/")) return sharing(ex, method, path.substringAfter("/api/v1/"), body.decodeToString())
         when {
             method == "PROPFIND" && "${path.trimEnd('/')}/" in tree && ex.requestHeaders.getFirst("Depth") == "1" ->
                 reply(ex, 207, multistatus(*tree.getValue("${path.trimEnd('/')}/").toTypedArray()))
@@ -65,6 +68,45 @@ class NextcloudClientTest {
             method == "PUT" -> { uploads[path] = body; reply(ex, 201, "") }
             method == "MKCOL" || method == "MOVE" || method == "COPY" || method == "DELETE" || method == "PROPPATCH" -> reply(ex, if (method == "PROPPATCH") 207 else 201, "")
             else -> reply(ex, 405, "")
+        }
+    }
+
+    /** The shares the fake server holds, as Nextcloud sends them. */
+    private val shares = java.util.concurrent.ConcurrentHashMap<String, Map<String, String?>>()
+    private var lastForm = emptyMap<String, String>()
+
+    private fun sharing(ex: HttpExchange, method: String, what: String, body: String) {
+        if (ex.requestHeaders.getFirst("OCS-APIRequest") != "true") return reply(ex, 400, "")
+        fun ocs(code: Int, data: String, message: String = "") =
+            reply(ex, code, """{"ocs":{"meta":{"status":"${if (code < 300) "ok" else "failure"}","statuscode":$code,"message":"$message"},"data":$data}}""")
+        fun share(m: Map<String, String?>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":" + (v?.let { "\"$it\"" } ?: "null") }
+        lastForm = body.split('&').filter { it.isNotEmpty() }.associate { java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        val query = ex.requestURI.query.orEmpty()
+        when {
+            method == "GET" && what.startsWith("shares") -> ocs(200, shares.values.filter { "path=${it["path"]}" in java.net.URLDecoder.decode(query, "UTF-8") }.joinToString(",", "[", "]") { share(it) })
+            method == "POST" && what.startsWith("shares") -> {
+                val f = lastForm
+                if (shares.values.any { it["path"] == f["path"] && it["share_with"] == f["shareWith"] && f["shareType"] != "3" }) return ocs(403, "[]", "Path is already shared with this user")
+                val id = "${shares.size + 7}"
+                val link = f["shareType"] == "3"
+                shares[id] = mapOf("id" to id, "share_type" to f["shareType"], "share_with" to f["shareWith"], "share_with_displayname" to (if (link) "(Shared link)" else f["shareWith"]?.uppercase()),
+                    "permissions" to f["permissions"], "expiration" to f["expireDate"]?.let { "$it 00:00:00" }, "password" to f["password"]?.let { "redacted" },
+                    "token" to if (link) "Tok$id" else null, "url" to if (link) "$base/s/Tok$id" else null, "path" to f["path"], "uid_owner" to "chi bis")
+                ocs(200, share(shares.getValue(id)))
+            }
+            method == "PUT" -> {
+                val id = what.substringAfter("shares/").substringBefore('?')
+                val old = shares[id] ?: return ocs(404, "[]", "Wrong share ID, share does not exist")
+                val f = lastForm
+                shares[id] = old + listOfNotNull(f["permissions"]?.let { "permissions" to it },
+                    f["password"]?.let { "password" to it.ifEmpty { null }?.let { "redacted" } },
+                    f["expireDate"]?.let { "expiration" to it.ifEmpty { null }?.let { d -> "$d 00:00:00" } })
+                ocs(200, share(shares.getValue(id)))
+            }
+            method == "DELETE" -> { shares.remove(what.substringAfter("shares/").substringBefore('?')); ocs(200, "[]") }
+            method == "GET" && what.startsWith("sharees") -> ocs(200, """{"exact":{"users":[{"label":"Knoig","shareWithDisplayNameUnique":"knoig@example.com","value":{"shareType":0,"shareWith":"knoig"}}],"groups":[]},
+                "users":[{"label":"Chi","value":{"shareType":0,"shareWith":"chi bis"}},{"label":"Knoig","value":{"shareType":0,"shareWith":"knoig"}}],"groups":[{"label":"shared","value":{"shareType":1,"shareWith":"shared"}}]}""")
+            else -> ocs(404, "[]")
         }
     }
 
@@ -119,6 +161,24 @@ class NextcloudClientTest {
         assertEquals("audio/flac", all.last().mimeType)
         // Every folder was visited once.
         assertEquals(6, requests.count { it.startsWith("PROPFIND") })
+    }
+
+    @Test fun `shares with people, groups and by link`() = runBlocking {
+        val people = nc.sharees("kno", folder = true)
+        assertEquals(listOf("knoig" to ShareKind.USER, "shared" to ShareKind.GROUP), people.map { it.shareWith to it.kind }, "exact first, once each, never oneself")
+        assertEquals("knoig@example.com", people[0].detail)
+        val withKnoig = nc.share("/Trip", ShareKind.USER, "knoig", SharePermission.of(edit = true, folder = true))
+        assertEquals("15", lastForm["permissions"]); assertEquals("0", lastForm["shareType"])
+        assertTrue(withKnoig.canEdit); assertEquals("KNOIG", withKnoig.shareWithName)
+        val e = runCatching { nc.share("/Trip", ShareKind.USER, "knoig") }.exceptionOrNull()
+        assertEquals("Path is already shared with this user", e?.message, "the server's own words")
+        val link = nc.share("/Trip", ShareKind.LINK, password = "hunter22", expires = "2027-01-31")
+        assertEquals("$base/s/Tok8", link.url); assertTrue(link.hasPassword); assertEquals("2027-01-31", link.expires)
+        val changed = nc.updateShare(link.id, password = "", expires = "")
+        assertTrue(!changed.hasPassword && changed.expires == null, "an empty value takes it away")
+        assertEquals(setOf(withKnoig.id, link.id), nc.shares("/Trip").map { it.id }.toSet())
+        nc.unshare(withKnoig.id)
+        assertEquals(listOf(link.id), nc.shares("/Trip").map { it.id })
     }
 
     @Test fun `encodes names in requests`() = runBlocking {

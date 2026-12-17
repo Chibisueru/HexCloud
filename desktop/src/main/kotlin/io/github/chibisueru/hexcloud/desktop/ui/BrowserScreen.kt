@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.FileCopy
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
@@ -190,6 +191,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     var renaming by remember { mutableStateOf<DriveItem?>(null) }
     var moving by remember { mutableStateOf<List<DriveItem>?>(null) }
     var copying by remember { mutableStateOf<List<DriveItem>?>(null) }
+    var sharing by remember { mutableStateOf<List<DriveItem>?>(null) }
     var deleting by remember { mutableStateOf<List<DriveItem>?>(null) }
     var emptyingTrash by remember { mutableStateOf(false) }
     /** The last plain click, to tell a double click. */
@@ -264,6 +266,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             if (list.size == 1) add(ContextMenuItem("Rename…") { renaming = item })
             add(ContextMenuItem("Move to…") { moving = list })
             add(ContextMenuItem("Copy to…") { copying = list })
+            add(ContextMenuItem("Share…") { sharing = list })
             if (list.all { it.starred }) add(ContextMenuItem("Remove from Favorites") { state.setStarred(list, false) })
             else add(ContextMenuItem("Add to Favorites") { state.setStarred(list, true) })
             if (state.searching || state.special != null) {
@@ -364,6 +367,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                 if (selected.size > 1) Action(Icons.Outlined.Archive, "Download as one ${io.github.chibisueru.hexcloud.desktop.transfer.localArchiveFormat.extension}") { state.downloadAsOne(selected) }
                                 Action(Icons.AutoMirrored.Filled.DriveFileMove, "Move to…") { moving = selected }
                                 Action(Icons.Outlined.FileCopy, "Copy to…") { copying = selected }
+                                Action(Icons.Outlined.PersonAdd, "Share…") { sharing = selected }
                                 if (selected.all { it.starred }) Action(Icons.Filled.Star, "Remove from Favorites") { state.setStarred(selected, false) }
                                 else Action(Icons.Outlined.StarOutline, "Add to Favorites") { state.setStarred(selected, true) }
                                 Action(Icons.Outlined.Delete, "Move to trash (Delete)") { state.trash(selected) }
@@ -496,6 +500,14 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             exclude = exclude,
             onDismiss = { moving = null },
         ) { target -> state.move(list, target); moving = null }
+    }
+    sharing?.let { list ->
+        io.github.chibisueru.hexcloud.shared.ui.ShareDialog(c.cloud.client, list.map {
+            when (it) {
+                is DriveItem.Doc -> io.github.chibisueru.hexcloud.shared.ui.ShareTarget(it.file.remoteId, it.name, folder = false)
+                is DriveItem.Dir -> io.github.chibisueru.hexcloud.shared.ui.ShareTarget(it.folder.path, it.name, folder = true)
+            }
+        }, onDismiss = { sharing = null }, onChanged = { scope.launch { runCatching { c.drive.syncNow() } } })
     }
     copying?.let { list ->
         val exclude = list.filterIsInstance<DriveItem.Dir>().flatMap { c.drive.descendantsOf(it.id, idx.folders) }.toSet()

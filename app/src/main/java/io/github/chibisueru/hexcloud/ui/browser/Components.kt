@@ -67,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -240,6 +241,7 @@ fun ItemActions(
     onMove: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
+    onSharePeople: () -> Unit,
     onStar: () -> Unit,
     onTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -265,6 +267,7 @@ fun ItemActions(
         }
         SheetAction(if (item is DriveItem.Folder) Icons.Default.Folder else Icons.Default.Visibility, "Open", onOpen)
         SheetAction(Icons.Default.Download, if (item is DriveItem.Folder) "Download to phone as .zip" else "Download to phone", onDownload)
+        SheetAction(Icons.Default.PersonAdd, "Share with people or a link", onSharePeople)
         SheetAction(Icons.Default.Share, if (item is DriveItem.Folder) "Send a copy (.zip)" else "Send a copy", onShare)
         SheetAction(
             if (item.starred) Icons.Default.StarOutline else Icons.Default.Star,

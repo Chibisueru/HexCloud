@@ -69,6 +69,40 @@ data class NcTrashItem(
     val fileId: Long,
 )
 
+/** How something is shared: with a person, a group, by a link anyone can open, or something this app only lists. */
+enum class ShareKind(val code: Int) {
+    USER(0), GROUP(1), LINK(3), EMAIL(4), FEDERATED(6), OTHER(-1);
+    companion object { fun of(code: Int) = entries.firstOrNull { it.code == code } ?: OTHER }
+}
+
+/** What a share allows, as Nextcloud counts it. */
+object SharePermission {
+    const val READ = 1; const val UPDATE = 2; const val CREATE = 4; const val DELETE = 8; const val SHARE = 16
+    /** Read only, or able to change things: in a folder, also add and delete. */
+    fun of(edit: Boolean, folder: Boolean) = if (!edit) READ else if (folder) READ or UPDATE or CREATE or DELETE else READ or UPDATE
+    fun canEdit(permissions: Int) = permissions and UPDATE != 0
+}
+
+/** One share of a file or folder. [expires] is "yyyy-MM-dd". */
+data class NcShare(
+    val id: String,
+    val kind: ShareKind,
+    val shareWith: String?,
+    val shareWithName: String?,
+    val permissions: Int,
+    val expires: String?,
+    val url: String?,
+    val hasPassword: Boolean,
+    val label: String?,
+    val path: String,
+    val owner: String,
+) {
+    val canEdit get() = SharePermission.canEdit(permissions)
+}
+
+/** Someone (or a group) a file can be shared with. */
+data class NcSharee(val kind: ShareKind, val shareWith: String, val name: String, val detail: String?)
+
 class NcException(message: String, val code: Int = 0) : IOException(message) {
     val unauthorized get() = code == 401
 }
@@ -501,6 +535,87 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
     }
 
     /** Signs this device out: the server forgets its app password. */
+    // ---- Sharing (OCS) ----
+
+    private fun ocsUrl(path: String) = "${account.server}/ocs/v2.php/apps/files_sharing/api/v1/$path"
+
+    /** An OCS call's data; its own message when it fails ("Path already shared with this user"). */
+    private fun ocs(req: Request.Builder): kotlinx.serialization.json.JsonElement {
+        http.newCall(req.header("Authorization", auth).header("User-Agent", USER_AGENT).header("OCS-APIRequest", "true").header("Accept", "application/json").build()).execute().use { r ->
+            val text = r.body.string()
+            val o = runCatching { json.parseToJsonElement(text).jsonObject["ocs"]!!.jsonObject }.getOrNull()
+            if (!r.isSuccessful || o == null) {
+                val msg = o?.get("meta")?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                throw NcException(when {
+                    r.code == 401 -> "Signed out by the server. Sign in again."
+                    msg != null -> msg
+                    r.code == 404 -> "Not found"
+                    else -> "Server error ${r.code}"
+                }, r.code)
+            }
+            return o["data"] ?: kotlinx.serialization.json.JsonNull
+        }
+    }
+
+    private fun parseShare(e: kotlinx.serialization.json.JsonElement): NcShare {
+        val o = e.jsonObject
+        fun str(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
+        return NcShare(
+            id = str("id")!!, kind = ShareKind.of(str("share_type")?.toIntOrNull() ?: -1),
+            shareWith = str("share_with"), shareWithName = str("share_with_displayname"),
+            permissions = str("permissions")?.toIntOrNull() ?: SharePermission.READ,
+            expires = str("expiration")?.substringBefore(' '), url = str("url"), hasPassword = str("password") != null,
+            label = str("label"), path = str("path") ?: "/", owner = str("uid_owner").orEmpty(),
+        )
+    }
+
+    private fun form(vararg fields: Pair<String, String?>) = okhttp3.FormBody.Builder().apply { fields.forEach { (k, v) -> if (v != null) add(k, v) } }.build()
+
+    /** The shares of [path]: those this user made, and those others made of it (reshares). */
+    suspend fun shares(path: String): List<NcShare> = withContext(Dispatchers.IO) {
+        val q = "path=${java.net.URLEncoder.encode(path, "UTF-8")}&reshares=true&format=json"
+        ocs(Request.Builder().url(ocsUrl("shares?$q")).get()).jsonArray.map { parseShare(it) }
+    }
+
+    /**
+     * Shares [path] with a user or a group ([shareWith]), or makes a link ([ShareKind.LINK], with an
+     * optional [password] and [expires] "yyyy-MM-dd").
+     */
+    suspend fun share(path: String, kind: ShareKind, shareWith: String? = null, permissions: Int = SharePermission.READ,
+                      password: String? = null, expires: String? = null, label: String? = null): NcShare = withContext(Dispatchers.IO) {
+        parseShare(ocs(Request.Builder().url(ocsUrl("shares?format=json")).post(form(
+            "path" to path, "shareType" to kind.code.toString(), "shareWith" to shareWith, "permissions" to permissions.toString(),
+            "password" to password, "expireDate" to expires, "label" to label,
+        ))))
+    }
+
+    /** Changes what's given (an empty [password] or [expires] takes it away). */
+    suspend fun updateShare(id: String, permissions: Int? = null, password: String? = null, expires: String? = null, label: String? = null): NcShare = withContext(Dispatchers.IO) {
+        parseShare(ocs(Request.Builder().url(ocsUrl("shares/${encodeSegment(id)}?format=json")).put(form(
+            "permissions" to permissions?.toString(), "password" to password, "expireDate" to expires, "label" to label,
+        ))))
+    }
+
+    suspend fun unshare(id: String) = withContext(Dispatchers.IO) {
+        ocs(Request.Builder().url(ocsUrl("shares/${encodeSegment(id)}?format=json")).delete()); Unit
+    }
+
+    /** People and groups matching [query], exact matches first. */
+    suspend fun sharees(query: String, folder: Boolean): List<NcSharee> = withContext(Dispatchers.IO) {
+        val q = "search=${java.net.URLEncoder.encode(query, "UTF-8")}&itemType=${if (folder) "folder" else "file"}&perPage=20&shareType[]=0&shareType[]=1&format=json"
+        val data = ocs(Request.Builder().url(ocsUrl("sharees?$q")).get()).jsonObject
+        fun list(o: JsonObject?, key: String) = (o?.get(key) as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { e ->
+            val x = e.jsonObject
+            val v = x["value"]?.jsonObject ?: return@mapNotNull null
+            val with = v["shareWith"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            NcSharee(ShareKind.of(v["shareType"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: -1), with,
+                x["label"]?.jsonPrimitive?.contentOrNull ?: with, x["shareWithDisplayNameUnique"]?.jsonPrimitive?.contentOrNull?.takeIf { it != with })
+        }
+        val exact = data["exact"]?.jsonObject
+        (list(exact, "users") + list(exact, "groups") + list(data, "users") + list(data, "groups"))
+            .distinctBy { it.kind to it.shareWith }.filter { it.kind != ShareKind.USER || it.shareWith != account.user }
+    }
+
     suspend fun revokeAppPassword() = withContext(Dispatchers.IO) {
         runCatching { call(request("${account.server}/ocs/v2.php/core/apppassword").header("OCS-APIRequest", "true").delete().build()).close() }
     }

@@ -108,6 +108,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -138,6 +139,7 @@ private sealed interface Dialog {
     data class Rename(val item: DriveItem) : Dialog
     data class Move(val items: List<DriveItem>) : Dialog
     data class Copy(val items: List<DriveItem>) : Dialog
+    data class Share(val items: List<DriveItem>) : Dialog
     data class DeleteForever(val items: List<DriveItem>) : Dialog
     data object EmptyTrash : Dialog
 }
@@ -255,6 +257,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                             BulkAction.DOWNLOAD -> vm.download(chosen)
                             BulkAction.ZIP -> vm.downloadAsOne(chosen)
                             BulkAction.SHARE -> vm.share(chosen)
+                            BulkAction.SHARE_PEOPLE -> dialog = Dialog.Share(chosen)
                             BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
                             BulkAction.MOVE -> dialog = Dialog.Move(chosen)
                             BulkAction.COPY -> dialog = Dialog.Copy(chosen)
@@ -468,6 +471,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                 onMove = { act { dialog = Dialog.Move(listOf(item)) } },
                 onCopy = { act { dialog = Dialog.Copy(listOf(item)) } },
                 onShare = { act { vm.share(listOf(item)) } },
+                onSharePeople = { act { dialog = Dialog.Share(listOf(item)) } },
                 onStar = { act { vm.setStarred(listOf(item), !item.starred) } },
                 onTrash = { act { vm.trash(listOf(item)) } },
                 onRestore = { act { vm.restore(listOf(item)) } },
@@ -496,6 +500,12 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
             exclude = d.items.filterIsInstance<DriveItem.Folder>().map { it.id }.toSet(),
             onDismiss = { dialog = null },
         ) { vm.copy(d.items, it); dialog = null }
+        is Dialog.Share -> io.github.chibisueru.hexcloud.shared.ui.ShareDialog(context.container.cloud.client, d.items.map {
+            when (it) {
+                is DriveItem.File -> io.github.chibisueru.hexcloud.shared.ui.ShareTarget(it.file.remoteId, it.name, folder = false)
+                is DriveItem.Folder -> io.github.chibisueru.hexcloud.shared.ui.ShareTarget(it.folder.path, it.name, folder = true)
+            }
+        }, onDismiss = { dialog = null; vm.clearSelection() }, onChanged = { context.container.sync.requestSync() })
         is Dialog.DeleteForever -> DeleteForeverDialog(
             label = if (d.items.size == 1) "“${d.items[0].name}”" else "${d.items.size} items",
             onDismiss = { dialog = null },
@@ -507,7 +517,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     }
 }
 
-private enum class BulkAction { DOWNLOAD, ZIP, SHARE, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
+private enum class BulkAction { DOWNLOAD, ZIP, SHARE, SHARE_PEOPLE, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -543,6 +553,7 @@ private fun SelectionBar(
                             text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { more = false; onAction(action) },
                         )
                         item(if (allStarred) Icons.Default.StarOutline else Icons.Default.Star, if (allStarred) "Remove from Favorites" else "Add to Favorites", BulkAction.STAR)
+                        item(Icons.Default.PersonAdd, "Share with people or a link", BulkAction.SHARE_PEOPLE)
                         item(Icons.Default.Share, "Send a copy", BulkAction.SHARE)
                         item(Icons.Default.FileCopy, "Copy to…", BulkAction.COPY)
                         if (count > 1) item(Icons.Default.Archive, "Download as one .zip", BulkAction.ZIP)
