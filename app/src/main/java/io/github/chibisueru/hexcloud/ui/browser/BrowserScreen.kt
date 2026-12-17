@@ -105,6 +105,9 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -180,6 +183,28 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
         }
     }
 
+    // Sending copies: ready, the share sheet; until then how far, with a way out (big folders take a while).
+    LaunchedEffect(Unit) {
+        vm.shareReady.collect { ready ->
+            context.container.appLock.allowExternalActivity()
+            context.startActivity(io.github.chibisueru.hexcloud.transfer.Sharing.intent(ready, "Send ${if (ready.uris.size == 1) "a copy" else "${ready.uris.size} copies"}"))
+        }
+    }
+    val sharing by vm.sharing.collectAsStateWithLifecycle()
+    sharing?.let { p ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Getting them ready") },
+            text = {
+                Column {
+                    Text("Downloading what isn't on the phone yet; folders go as .zip.", style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+                }
+            },
+            confirmButton = { TextButton(vm::cancelShare) { Text("Cancel") } },
+        )
+    }
+
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
@@ -229,6 +254,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                         if (chosen.isNotEmpty()) when (action) {
                             BulkAction.DOWNLOAD -> vm.download(chosen)
                             BulkAction.ZIP -> vm.downloadAsOne(chosen)
+                            BulkAction.SHARE -> vm.share(chosen)
                             BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
                             BulkAction.MOVE -> dialog = Dialog.Move(chosen)
                             BulkAction.COPY -> dialog = Dialog.Copy(chosen)
@@ -441,6 +467,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                 onRename = { act { dialog = Dialog.Rename(item) } },
                 onMove = { act { dialog = Dialog.Move(listOf(item)) } },
                 onCopy = { act { dialog = Dialog.Copy(listOf(item)) } },
+                onShare = { act { vm.share(listOf(item)) } },
                 onStar = { act { vm.setStarred(listOf(item), !item.starred) } },
                 onTrash = { act { vm.trash(listOf(item)) } },
                 onRestore = { act { vm.restore(listOf(item)) } },
@@ -480,7 +507,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     }
 }
 
-private enum class BulkAction { DOWNLOAD, ZIP, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
+private enum class BulkAction { DOWNLOAD, ZIP, SHARE, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -516,6 +543,7 @@ private fun SelectionBar(
                             text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { more = false; onAction(action) },
                         )
                         item(if (allStarred) Icons.Default.StarOutline else Icons.Default.Star, if (allStarred) "Remove from Favorites" else "Add to Favorites", BulkAction.STAR)
+                        item(Icons.Default.Share, "Send a copy", BulkAction.SHARE)
                         item(Icons.Default.FileCopy, "Copy to…", BulkAction.COPY)
                         if (count > 1) item(Icons.Default.Archive, "Download as one .zip", BulkAction.ZIP)
                     }

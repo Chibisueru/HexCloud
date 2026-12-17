@@ -219,6 +219,33 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
         send("Saving ${count(list)} as $name.zip to Downloads/HexCloud")
     }
 
+    /** Getting items ready for the share sheet: how far (0..1), null when not. */
+    private val _sharing = MutableStateFlow<Float?>(null)
+    val sharing: StateFlow<Float?> = _sharing
+    private val _shareReady = Channel<io.github.chibisueru.hexcloud.transfer.Sharing.Ready>(Channel.CONFLATED)
+    val shareReady = _shareReady.receiveAsFlow()
+    private var shareJob: kotlinx.coroutines.Job? = null
+
+    /** Files as they are, folders each as a .zip, to the share sheet once they're on the phone. */
+    fun share(list: List<DriveItem>) {
+        if (list.isEmpty()) return
+        shareJob?.cancel()
+        _sharing.value = 0f
+        shareJob = viewModelScope.launch {
+            try {
+                _shareReady.send(c.sharing.prepare(list.folderIds(), list.fileIds()) { _sharing.value = it })
+                clearSelection()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                send(e.message ?: "Couldn't get them ready to share")
+            } finally {
+                _sharing.value = null
+            }
+        }
+    }
+    fun cancelShare() { shareJob?.cancel() }
+
     fun createFolder(name: String) = launchSafely { repo.createFolder(currentFolderId.value, name) }
 
     fun rename(item: DriveItem, name: String) = launchSafely {

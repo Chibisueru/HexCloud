@@ -109,35 +109,37 @@ class TransferRunner(
     }
 
     /** Folders (with everything inside) and files as one .zip. Each file comes down, goes in, and is let go. */
-    private suspend fun archive(t: TransferEntity, ids: String, onProgress: (Float) -> Unit) {
+    private suspend fun archive(t: TransferEntity, ids: String, onProgress: (Float) -> Unit) =
+        saveToDownloads(t.name, "application/zip") { out -> writeZip(TransferEntity.foldersIn(ids), TransferEntity.filesIn(ids), out, onProgress) }
+
+    /** Zips the folders (with everything in them) and files, downloading what isn't on the phone yet. */
+    suspend fun writeZip(folderIds: List<String>, fileIds: List<String>, out: java.io.OutputStream, onProgress: (Float) -> Unit) {
         val folders = dao.allFolders().filter { it.deletedAt == null }
         val byId = folders.associateBy { it.id }
         val children = folders.groupBy { it.parentId }
         val allFiles = dao.allFiles().filter { it.deletedAt == null }
         val byFolder = allFiles.groupBy { it.folderId }
         val fileById = allFiles.associateBy { it.id }
-        val top = TransferEntity.foldersIn(ids).mapNotNull { byId[it] }
-        val loose = TransferEntity.filesIn(ids).mapNotNull { fileById[it] }
+        val top = folderIds.mapNotNull { byId[it] }
+        val loose = fileIds.mapNotNull { fileById[it] }
         if (top.isEmpty() && loose.isEmpty()) error("They no longer exist")
         val plan = io.github.chibisueru.hexcloud.shared.ArchivePlan.plan(top, loose, { it.name }, { it.name }, { children[it.id].orEmpty() }, { byFolder[it.id].orEmpty() })
         val total = plan.sumOf { it.file?.size ?: 0 }.coerceAtLeast(1)
         var done = 0L
-        saveToDownloads(t.name, "application/zip") { out ->
-            io.github.chibisueru.hexcloud.shared.ZipWriter(out).use { zip ->
-                for (e in plan) {
-                    currentCoroutineContext().ensureActive()
-                    val f = e.file
-                    if (f == null) { zip.folder(e.path, e.folder?.createdAt ?: 0); continue }
-                    val local = try {
-                        files.download(f.remoteId, priority = 8, messageId = f.messageId) { p -> onProgress(((done + p * f.size) / total).toFloat().coerceIn(0f, 0.99f)) }
-                    } catch (ce: CancellationException) {
-                        withContext(NonCancellable) { files.cancelDownload(f.remoteId) }
-                        throw ce
-                    }
-                    zip.file(e.path, local, f.createdAt)
-                    done += f.size
-                    onProgress((done.toFloat() / total).coerceIn(0f, 0.99f))
+        io.github.chibisueru.hexcloud.shared.ZipWriter(out).use { zip ->
+            for (e in plan) {
+                currentCoroutineContext().ensureActive()
+                val f = e.file
+                if (f == null) { zip.folder(e.path, e.folder?.createdAt ?: 0); continue }
+                val local = try {
+                    files.download(f.remoteId, priority = 8, messageId = f.messageId) { p -> onProgress(((done + p * f.size) / total).toFloat().coerceIn(0f, 0.99f)) }
+                } catch (ce: CancellationException) {
+                    withContext(NonCancellable) { files.cancelDownload(f.remoteId) }
+                    throw ce
                 }
+                zip.file(e.path, local, f.createdAt)
+                done += f.size
+                onProgress((done.toFloat() / total).coerceIn(0f, 0.99f))
             }
         }
     }

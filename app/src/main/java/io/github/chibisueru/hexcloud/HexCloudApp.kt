@@ -70,6 +70,7 @@ class AppContainer(val context: Context) {
     val sync = CloudSync(context, scope, dao, cloud, settings, musicStore)
     val transferRunner: TransferRunner = TransferRunner(context, dao, files, cloud, sync) { repository }
     val transfers = TransferManager(context, scope, db.transfers(), transferRunner)
+    val sharing = io.github.chibisueru.hexcloud.transfer.Sharing(context, dao, files, transferRunner)
     val transferQueue = TransferQueue(scope, transfers, transferRunner, settings, network, TransferNotifications(context))
     val repository: DriveRepository = DriveRepository(context, dao, cloud, sync, transfers)
     val appLock = AppLock(scope, settings)
