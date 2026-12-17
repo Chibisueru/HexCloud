@@ -161,6 +161,37 @@ class FileManagerTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
+    fun theScrollbarScrollsALongFolder() {
+        val state = BrowserState(c)
+        val ids = (1..200).map { c.drive.createFolder(null, "F%03d".format(it)) }
+        state.openFolder(null)
+        val scene = ImageComposeScene(1280, 800, Density(1.25f)) {
+            HexCloudTheme(1) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { App(c, state) } }
+        }
+        var t = 0L
+        fun frames(n: Int = 10) = repeat(n) { scene.render(t); t += 16_000_000L }
+        val held = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true)
+        fun send(type: PointerEventType, at: Offset, down: Boolean) {
+            scene.sendPointerEvent(type, at, buttons = if (down) held else androidx.compose.ui.input.pointer.PointerButtons(), button = androidx.compose.ui.input.pointer.PointerButton.Primary.takeIf { type != PointerEventType.Move })
+            frames(2)
+        }
+        frames(30)
+        // The scrollbar's thumb, at the window's right edge, top of the list: dragged halfway down.
+        val x = 1262f
+        send(PointerEventType.Move, Offset(x, 215f), false); send(PointerEventType.Press, Offset(x, 215f), true)
+        for (i in 1..10) send(PointerEventType.Move, Offset(x, 215f + 30f * i), true)
+        send(PointerEventType.Release, Offset(x, 515f), false)
+        assertEquals(emptySet(), state.selection.ids, "no selection box")
+        // A row on screen now is far down the folder.
+        val name = Offset(430f, 300f)
+        send(PointerEventType.Move, name, false); send(PointerEventType.Press, name, true); send(PointerEventType.Release, name, false)
+        val first = ids.indexOf(state.selection.ids.single())
+        assertTrue(first > 50, "scrolled to row $first")
+        scene.close()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
     fun clickSelectsAndDoubleClickOpens() {
         val state = BrowserState(c)
         val folder = c.drive.createFolder(null, "Aaa first")

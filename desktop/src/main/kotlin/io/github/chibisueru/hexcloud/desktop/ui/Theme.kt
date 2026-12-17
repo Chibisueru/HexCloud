@@ -1,5 +1,6 @@
 package io.github.chibisueru.hexcloud.desktop.ui
 
+import androidx.compose.ui.unit.dp
 import io.github.chibisueru.hexcloud.shared.ui.schemeFrom
 import io.github.chibisueru.hexcloud.shared.ui.ExpressiveTheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -66,7 +67,15 @@ fun HexCloudTheme(themeMode: Int, systemAccent: Boolean = true, content: @Compos
     }
     ExpressiveTheme(scheme) {
         // Right-click menus in the theme too.
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalContextMenuRepresentation provides ThemedContextMenu, content = content)
+        // Scrollbars wide enough to grab, and in the theme's colors, darker under the mouse.
+        val scrollbar = androidx.compose.foundation.ScrollbarStyle(
+            minimalHeight = 48.dp, thickness = 10.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp), hoverDurationMillis = 150,
+            unhoverColor = scheme.onSurface.copy(alpha = 0.28f), hoverColor = scheme.primary.copy(alpha = 0.75f),
+        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.LocalContextMenuRepresentation provides ThemedContextMenu,
+            androidx.compose.foundation.LocalScrollbarStyle provides scrollbar, content = content,
+        )
     }
 }
 

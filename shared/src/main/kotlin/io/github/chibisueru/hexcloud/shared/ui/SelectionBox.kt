@@ -72,6 +72,9 @@ class SelectionBox {
 @Composable
 fun rememberSelectionBox() = remember { SelectionBox() }
 
+/** How wide the strip at a list's right edge is that's left to its scrollbar. */
+val SCROLLBAR_STRIP = 18.dp
+
 /** Call from each item: lets the box forget it once it leaves the screen. */
 @Composable
 fun SelectionBox.Tracked(id: String) {
@@ -121,6 +124,8 @@ fun Modifier.selectionBox(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                // The scrollbar's strip at the right edge: it drags the list, not a box.
+                if (down.position.x > size.width - SCROLLBAR_STRIP.toPx()) return@awaitEachGesture
                 val at = down.position + box.origin
                 val content = at.copy(y = at.y + box.scrolled)
                 if (box.grabs.values.any { it.contains(content) }) return@awaitEachGesture // the item's own: it clicks or drags

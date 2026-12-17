@@ -415,7 +415,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                 val compact = settings.viewMode == ViewMode.COMPACT
                                 ListHeader(state.sortOf(settings), sortable = state.special != Special.RECENT && !inTrash, inTrash, state::setSort)
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                                    LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp), state = listState,
+                                    LazyColumn(Modifier.fillMaxSize().padding(end = 14.dp), state = listState,
                                         contentPadding = PaddingValues(start = 6.dp, end = 2.dp, bottom = 24.dp + under), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         items(items, key = { it.id }) { item ->
                                             ContextMenuArea(items = { menuFor(item) }) {
@@ -423,14 +423,14 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                             }
                                         }
                                     }
-                                    VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
+                                    VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp))
                                 }
                             }
                             ViewMode.GRID, ViewMode.LARGE_GRID -> {
                                 val large = settings.viewMode == ViewMode.LARGE_GRID
                                 LazyVerticalGrid(
                                     GridCells.Adaptive(if (large) 200.dp else 132.dp),
-                                    Modifier.fillMaxSize().padding(end = 10.dp),
+                                    Modifier.fillMaxSize().padding(end = 14.dp),
                                     state = gridState,
                                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + under),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -442,7 +442,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                         }
                                     }
                                 }
-                                VerticalScrollbar(rememberScrollbarAdapter(gridState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
+                                VerticalScrollbar(rememberScrollbarAdapter(gridState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp))
                             }
                         }
                         SelectionBoxOverlay(box)
