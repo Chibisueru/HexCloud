@@ -17,6 +17,11 @@ data class MusicData(
     val tags: Map<String, SongTags> = emptyMap(),
     /** Songs with a heart. Null when written by a version whose hearts were the drive's favorites. */
     val liked: List<String>? = null,
+    /**
+     * When each song got its heart (ms), for likes since this was kept. Earlier likes have none;
+     * [liked] is in the order they were given, which stands in for the time.
+     */
+    val likedAt: Map<String, Long> = emptyMap(),
 ) {
     val isEmpty get() = folders.isEmpty() && playlists.isEmpty() && tags.isEmpty() && liked.isNullOrEmpty()
 
@@ -38,11 +43,14 @@ data class MusicData(
                 local.liked == null -> remote.liked
                 else -> merge3(b.liked.orEmpty().associateWith { it }, local.liked.associateWith { it }, remote.liked.associateWith { it }).keys.toList()
             }
-            return MusicData(folders.keys.toList(), playlists.values.toList(), local.tags + remote.tags, liked)
+            // The later time when both sides liked a song (it was unliked and liked again on one).
+            val times = (local.likedAt.keys + remote.likedAt.keys).associateWith { maxOf(local.likedAt[it] ?: 0, remote.likedAt[it] ?: 0) }
+            return MusicData(folders.keys.toList(), playlists.values.toList(), local.tags + remote.tags, liked,
+                times.filterKeys { liked == null || it in liked })
         }
 
         /** This device changed nothing: takes [remote], keeping tags only read here so far. */
-        fun adopt(local: MusicData, remote: MusicData?): MusicData = if (remote == null) local else remote.copy(tags = local.tags + remote.tags, liked = remote.liked ?: local.liked)
+        fun adopt(local: MusicData, remote: MusicData?): MusicData = if (remote == null) local else remote.copy(tags = local.tags + remote.tags, liked = remote.liked ?: local.liked, likedAt = local.likedAt + remote.likedAt)
 
         /** [remote] was posted by an older version, which dropped some of what's here. */
         fun lost(local: MusicData, remote: MusicData?) = if (remote == null) !local.isEmpty else remote.liked == null && local.liked != null
@@ -58,7 +66,7 @@ data class MusicData(
     }
 
     /** Without what belongs to files that are gone. */
-    fun pruned(fileIds: Set<String>) = copy(tags = tags.filterKeys { it in fileIds }, liked = liked?.filter { it in fileIds })
+    fun pruned(fileIds: Set<String>) = copy(tags = tags.filterKeys { it in fileIds }, liked = liked?.filter { it in fileIds }, likedAt = likedAt.filterKeys { it in fileIds })
 }
 
 @Serializable
@@ -126,7 +134,11 @@ object FolderCovers {
     fun key(f: TrackFile) = "f" + "${f.id}_${f.createdAt}_${f.size}".replace(Regex("[^A-Za-z0-9_]"), "_")
 }
 
-data class Song(val file: TrackFile, val tags: SongTags?, val liked: Boolean = false, val folderCover: TrackFile? = null) {
+data class Song(
+    val file: TrackFile, val tags: SongTags?, val liked: Boolean = false, val folderCover: TrackFile? = null,
+    /** Orders the liked songs by when they got their heart: the time (ms), or for likes from before times were kept, their place in the list. */
+    val likedRank: Long = 0,
+) {
     val id get() = file.id
     /** Names the picture shown for the song: its folder's cover picture, otherwise the one inside the song. */
     val coverKey: String? get() = folderCover?.let { FolderCovers.key(it) } ?: tags?.cover
@@ -188,7 +200,11 @@ class Library(
                 val f = folderId?.let { byId[it] } ?: return null
                 return f.cover ?: f.takeIf { FolderCovers.DISC.matches(it.name) }?.parentId?.let { byId[it]?.cover }
             }
-            val all = files.associate { it.id to Song(it, data.tags[it.id], if (liked == null) it.starred else it.id in liked, coverOf(it.folderId)) }
+            val place = data.liked?.withIndex()?.associate { (i, id) -> id to i.toLong() }.orEmpty()
+            val all = files.associate {
+                it.id to Song(it, data.tags[it.id], if (liked == null) it.starred else it.id in liked, coverOf(it.folderId),
+                    likedRank = data.likedAt[it.id] ?: place[it.id] ?: 0)
+            }
             val roots = data.folders.filter { it == MusicData.ROOT || it in byId }
             val everything = MusicData.ROOT in roots
             val included = if (everything) emptySet() else withSubfolders(roots, folders)
@@ -249,7 +265,10 @@ class Library(
 
 enum class LibrarySort(val label: String) {
     CUSTOM("Own order"), TRACK("Track number"), TITLE("Title"), ARTIST("Artist"), ALBUM("Album"), FILE("File name"),
-    ADDED("Date added"), DURATION("Length"), NAME("Name"), YEAR("Year"), COUNT("Number of songs"),
+    ADDED("Date added"), DURATION("Length"), NAME("Name"), YEAR("Year"), COUNT("Number of songs"), LIKED("Date liked"),
+    ;
+    /** Sorts that start newest (or biggest) first. */
+    val descending get() = this == ADDED || this == COUNT || this == LIKED
 }
 
 @Serializable
@@ -274,6 +293,7 @@ fun sortSongs(list: List<Song>, s: SortChoice): List<Song> {
         LibrarySort.ALBUM -> list.sortedWith(named<Song>({ it.album }, s.reversed).then(track).then(title))
         LibrarySort.FILE -> list.sortedWith(named({ it.file.name }, s.reversed))
         LibrarySort.ADDED -> list.sortedWith(measured<Song>({ it.file.createdAt }, s.reversed).then(title))
+        LibrarySort.LIKED -> list.sortedWith(measured<Song>({ it.likedRank }, s.reversed).then(title))
         LibrarySort.DURATION -> list.sortedWith(measured<Song>({ it.durationMs }, s.reversed).then(title))
         else -> list.sortedWith(named({ it.title }, s.reversed))
     }

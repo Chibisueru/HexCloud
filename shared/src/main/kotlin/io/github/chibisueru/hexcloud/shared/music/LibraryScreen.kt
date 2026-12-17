@@ -208,7 +208,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                     }
                 }
                 val sorts = sortsOf(state.tab)
-                val sort = sortOf(state.tab.name, SortChoice(sorts.first()))
+                val sort = sortOf(state.tab.name, SortChoice(sorts.first(), sorts.first().descending))
                 val toShuffle = if (state.tab == LibraryTab.LIKED) library.liked else library.songs
                 @Composable
                 fun Bubbles(m: Modifier, padding: PaddingValues) = LazyRow(state = tabs, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = m) {
@@ -258,7 +258,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                 HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val tab = LibraryTab.entries[page]
                     @Suppress("NAME_SHADOWING")
-                    val sort = sortOf(tab.name, SortChoice(sortsOf(tab).first()))
+                    val sort = sortOf(tab.name, SortChoice(sortsOf(tab).first(), sortsOf(tab).first().descending))
                     when {
                         !library.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(72.dp)) }
                         library.roots.isEmpty() && tab != LibraryTab.PLAYLISTS && tab != LibraryTab.LIKED -> NoFolders({ pickFolders = true }) { center.setFolders(listOf(MusicData.ROOT)) }
@@ -387,7 +387,8 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
 }
 
 private fun sortsOf(tab: LibraryTab) = when (tab) {
-    LibraryTab.SONGS, LibraryTab.LIKED -> songSorts
+    LibraryTab.SONGS -> songSorts
+    LibraryTab.LIKED -> listOf(LibrarySort.LIKED) + songSorts
     LibraryTab.ALBUMS -> listOf(LibrarySort.NAME, LibrarySort.ARTIST, LibrarySort.YEAR, LibrarySort.ADDED, LibrarySort.COUNT)
     LibraryTab.ARTISTS, LibraryTab.FOLDERS -> listOf(LibrarySort.NAME, LibrarySort.COUNT)
     LibraryTab.PLAYLISTS -> listOf(LibrarySort.NAME, LibrarySort.ADDED, LibrarySort.COUNT)
@@ -434,7 +435,7 @@ private fun SortButton(options: List<LibrarySort>, current: SortChoice, onPick: 
                 DropdownMenuItem(
                     text = { Text(o.label, fontWeight = if (on) FontWeight.SemiBold else null) },
                     trailingIcon = { if (on) Icon(if (current.reversed) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward, if (current.reversed) "Descending" else "Ascending") },
-                    onClick = { onPick(SortChoice(o, if (on) !current.reversed else o == LibrarySort.ADDED || o == LibrarySort.COUNT)); open = false },
+                    onClick = { onPick(SortChoice(o, if (on) !current.reversed else o.descending)); open = false },
                 )
             }
         }

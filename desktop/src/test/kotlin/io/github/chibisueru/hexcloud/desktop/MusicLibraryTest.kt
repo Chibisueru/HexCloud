@@ -286,6 +286,32 @@ class MusicLibraryTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun `liked songs go by when they got their heart`() = runBlocking {
+        // "a" and "b" were liked before times were kept, "b" after "a"; the upload dates say otherwise.
+        val files = listOf(track("a", "a.mp3", at = 30), track("b", "b.mp3", at = 20), track("c", "c.mp3", at = 10))
+        val p = FakePlatform(files, data = MusicData(listOf(MusicData.ROOT), liked = listOf("a", "b"), tags = files.associate { it.id to SongTags(it.id.uppercase()) }))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val c = MusicCenter(scope, p)
+        suspend fun byLiking() = delay(200).let { sortSongs(c.library.value.liked, SortChoice(LibrarySort.LIKED, reversed = true)).map { it.id } }
+        try {
+            c.start()
+            assertEquals(listOf("b", "a"), byLiking(), "earlier likes keep their order")
+            c.setLiked(c.library.value.all["c"]!!, true)
+            assertEquals(listOf("c", "b", "a"), byLiking(), "a new like comes first, though its song is the oldest")
+            assertTrue(p.data.value.likedAt.getValue("c") > 1_000_000_000_000, "with its time")
+            // Liked again: back to the top.
+            c.setLiked(c.library.value.all["a"]!!, false); c.setLiked(c.library.value.all["a"]!!, true)
+            assertEquals(listOf("a", "c", "b"), byLiking())
+            c.setLiked(c.library.value.all["c"]!!, false)
+            assertTrue("c" !in p.data.value.likedAt, "an unliked song keeps no time")
+        } finally { scope.cancel() }
+        // Between devices: each side's times come along, the later one when both liked a song.
+        val base = MusicData(liked = listOf("a"))
+        val m = MusicData.merge(base, base.copy(liked = listOf("a", "b"), likedAt = mapOf("b" to 5, "x" to 1)),
+            base.copy(liked = listOf("a", "c", "b"), likedAt = mapOf("c" to 7, "b" to 9)))
+        assertEquals(mapOf("b" to 9L, "c" to 7L), m.likedAt)
+    }
+
     @Test fun `hearts and favorites are separate`() = runBlocking {
         val p = FakePlatform(listOf(track("1", "1.mp3", liked = true), track("2", "2.mp3")), data = MusicData(listOf(MusicData.ROOT), tags = mapOf("1" to SongTags(), "2" to SongTags())))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

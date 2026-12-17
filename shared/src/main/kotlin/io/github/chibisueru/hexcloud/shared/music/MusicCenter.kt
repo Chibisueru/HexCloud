@@ -161,7 +161,12 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
 
     fun setLiked(song: Song, liked: Boolean) {
         val before = library.value.all.values.filter { it.liked }.map { it.id }
-        platform.change(sync = true) { d -> d.copy(liked = (d.liked ?: before).let { l -> if (liked) l - song.id + song.id else l - song.id }) }
+        platform.change(sync = true) { d ->
+            d.copy(
+                liked = (d.liked ?: before).let { l -> if (liked) l - song.id + song.id else l - song.id },
+                likedAt = if (liked) d.likedAt + (song.id to System.currentTimeMillis()) else d.likedAt - song.id,
+            )
+        }
     }
     fun playNext(song: Song) { control.playNext(listOf(song)); say("Playing next: ${song.title}") }
     fun addToQueue(song: Song) { control.addToQueue(listOf(song)); say("Added to the queue") }
