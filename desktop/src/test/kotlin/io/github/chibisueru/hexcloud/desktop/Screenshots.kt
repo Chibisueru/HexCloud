@@ -91,7 +91,7 @@ fun main(args: Array<String>) {
         for ((size, theme) in listOf((1280 to 800) to 1, (800 to 1600) to 2)) for (page in 0..4) {
             val scene = ImageComposeScene(size.first, size.second, Density(if (size.first < 900) 2f else 1.25f)) {
                 HexCloudTheme(theme) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                    io.github.chibisueru.hexcloud.desktop.ui.SettingsScreen(c, io.github.chibisueru.hexcloud.shared.ui.SettingsState().also { it.page = page }) {}
+                    io.github.chibisueru.hexcloud.desktop.ui.SettingsScreen(c, io.github.chibisueru.hexcloud.shared.ui.SettingsState().also { it.page = page }, onSignedOut = {})
                 } }
             }
             var t = 0L

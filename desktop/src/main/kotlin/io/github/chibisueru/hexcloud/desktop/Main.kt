@@ -374,6 +374,7 @@ internal fun App(c: AppContainer, browser: BrowserState) {
                     Tab.SETTINGS -> SettingsScreen(
                         c, settingsState,
                         onSignedOut = { tab = Tab.FILES; connected = false },
+                        onDuplicates = { library.pages = emptyList(); library.open(io.github.chibisueru.hexcloud.shared.music.LibraryPage.DuplicatesPage); tab = Tab.MUSIC },
                     )
                 }
             }

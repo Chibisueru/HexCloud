@@ -3,6 +3,7 @@ package io.github.chibisueru.hexcloud.desktop.ui
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.SnackbarHostState
 import io.github.chibisueru.hexcloud.shared.ui.Choice
 import io.github.chibisueru.hexcloud.shared.ui.SettingsState
@@ -47,7 +48,8 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Unit) {
+fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Unit, onDuplicates: () -> Unit = {}) {
+    val dupes by c.musicCenter.duplicates.collectAsState()
     val s by c.settings.flow.collectAsState()
     val idx by c.drive.index.collectAsState()
     val sync by c.drive.syncState.collectAsState()
@@ -94,6 +96,7 @@ fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Uni
                     is ScanState.Waiting -> st.reason
                     ScanState.Idle -> "Reads titles, artists and covers of new songs. Happens by itself, too."
                 }) { c.musicCenter.scanNow(); c.musicCenter.message.value?.let { onMessage(it.text); c.musicCenter.message.value = null } },
+                SettingRow(Icons.Filled.ContentCopy, "Duplicates", dupes.let { g -> if (g.isEmpty()) "No songs look like copies" else "${g.size} to look at: keep one, keep all as one, or not the same" }) { onDuplicates() },
             )),
         )),
         SettingPage("Files", listOf(

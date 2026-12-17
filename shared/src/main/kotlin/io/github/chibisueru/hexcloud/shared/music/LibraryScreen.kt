@@ -152,6 +152,7 @@ sealed interface LibraryPage {
     data class ArtistPage(val key: String) : LibraryPage
     data class PlaylistPage(val id: String) : LibraryPage
     data class FolderPage(val id: String) : LibraryPage
+    data object DuplicatesPage : LibraryPage
 }
 
 /** Where you are in the library; kept while you look at other parts of the app. */
@@ -389,6 +390,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                     }
                     if (state.query != null) SearchField(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
                     Bubbles(Modifier.padding(top = 6.dp, bottom = 2.dp), PaddingValues(horizontal = 16.dp))
+                    DupesNotice(center) { state.open(LibraryPage.DuplicatesPage) }
                     PickOver(here) { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         ShuffleButton(toShuffle.isNotEmpty()) { center.control.playSongs(toShuffle, null, shuffle = true) }
                         Text(counted(state.tab, library), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -457,6 +459,8 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                         }
                     }
                 }
+            } else if (page == LibraryPage.DuplicatesPage) {
+                DuplicatesScreen(center, onBack = { state.back() })
             } else {
                 // ---- An album, artist, playlist or folder ----
                 val songs: List<Song>
@@ -484,6 +488,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                         songs = library.songsIn(page.id); name = library.folderName(page.id); sortKey = "folder"; sorts = listOf(LibrarySort.FILE) + (songSorts - LibrarySort.FILE)
                         sub = library.path(page.id.takeIf { it != MusicData.ROOT })
                     }
+                    LibraryPage.DuplicatesPage -> return@BoxWithConstraints
                 }
                 val sort = sortOf(sortKey, SortChoice(sorts.first()))
                 val shown = remember(songs, sort) { sortSongs(songs, sort) }

@@ -85,7 +85,13 @@ class AppContainer(val context: Context) {
         io.github.chibisueru.hexcloud.shared.music.MusicCenter(scope, io.github.chibisueru.hexcloud.player.AndroidMusic(this)).apply { start() }
     }
     @get:OptIn(UnstableApi::class)
-    val mediaDataSourceFactory: CloudDataSource.Factory by lazy { CloudDataSource.Factory(dao, cloud) }
+    val mediaDataSourceFactory: CloudDataSource.Factory by lazy {
+        // A song kept as one with copies: on Wi-Fi the best (the song itself), on mobile data the smallest.
+        CloudDataSource.Factory(dao, cloud) { id ->
+            val song = musicCenter.library.value.all[id]
+            if (song == null || song.copies.isEmpty() || network.onWifi.value) id else (song.copies + song.file).minBy { it.size }.id
+        }
+    }
 
     init {
         scope.launch {

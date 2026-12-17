@@ -101,6 +101,8 @@ data class LibraryPrefs(
     val sorts: Map<String, SortChoice> = emptyMap(),
     /** The player takes its colors from the cover; otherwise it has the app's. */
     val coverColors: Boolean = true,
+    /** Duplicate groups the notice in the library was closed for; it shows again for new ones. */
+    val dupesSeen: Set<String> = emptySet(),
 )
 
 sealed interface ScanState {
@@ -130,6 +132,7 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
     val prefs: StateFlow<LibraryPrefs> = _prefs
     fun setSort(key: String, choice: SortChoice) = changePrefs { it.copy(sorts = it.sorts + (key to choice)) }
     fun setCoverColors(on: Boolean) = changePrefs { it.copy(coverColors = on) }
+    fun dismissDupesNotice() = changePrefs { it.copy(dupesSeen = duplicates.value.map { g -> g.key }.toSet()) }
     private fun changePrefs(change: (LibraryPrefs) -> LibraryPrefs) {
         _prefs.update(change)
         // (Whatever it is by then: two quick changes may be written in either order.)
@@ -179,8 +182,8 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
         val before = library.value.all.values.filter { it.liked }.map { it.id }
         platform.change(sync = true) { d ->
             d.copy(
-                liked = (d.liked ?: before).let { l -> if (liked) l - song.id + song.id else l - song.id },
-                likedAt = if (liked) d.likedAt + (song.id to System.currentTimeMillis()) else d.likedAt - song.id,
+                liked = (d.liked ?: before).let { l -> if (liked) l - song.id + song.id else l - song.fileIds.toSet() },
+                likedAt = if (liked) d.likedAt + (song.id to System.currentTimeMillis()) else d.likedAt - song.fileIds.toSet(),
             )
         }
     }
@@ -189,11 +192,12 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
         if (songs.size == 1) return setLiked(songs[0], liked)
         val before = library.value.all.values.filter { it.liked }.map { it.id }
         val ids = songs.map { it.id }.distinct()
+        val every = songs.flatMap { it.fileIds }.toSet()
         val now = System.currentTimeMillis()
         platform.change(sync = true) { d ->
             d.copy(
-                liked = (d.liked ?: before).let { l -> if (liked) l - ids.toSet() + ids else l - ids.toSet() },
-                likedAt = if (liked) d.likedAt + ids.associateWith { now } else d.likedAt - ids.toSet(),
+                liked = (d.liked ?: before).let { l -> if (liked) l - ids.toSet() + ids else l - every },
+                likedAt = if (liked) d.likedAt + ids.associateWith { now } else d.likedAt - every,
             )
         }
         say(if (liked) "Liked ${songCountText(ids.size)}" else "Removed ${songCountText(ids.size)} from Liked")
@@ -205,16 +209,47 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
     fun download(songs: List<Song>) { platform.download(songs.map { it.id }.distinct()); say("Saving ${songCountText(songs.size)}. Progress is in Transfers.") }
     fun delete(songs: List<Song>) {
         if (songs.size == 1) return delete(songs[0])
-        val ids = songs.map { it.id }.toSet()
+        val ids = songs.flatMap { it.fileIds }.toSet()
         control.now.value.queue.indices.filter { control.now.value.queue[it] in ids }.reversed().forEach { control.removeFromQueue(it) }
         ids.forEach { platform.trash(it) }
         say("Moved ${songCountText(ids.size)} to the trash", "Undo") { ids.forEach { platform.untrash(it) } }
     }
+    // ---- Duplicates ----
+
+    /** Songs that look like copies, not decided yet. Worked out from the whole drive, also outside the chosen folders. */
+    val duplicates: StateFlow<List<DupeGroup>> = library.map { l -> if (!l.loaded) emptyList() else Duplicates.find(l.all.values.map { raw(l, it) }, data.value.dupes) }
+        .flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** A song as its own file, without the copies kept as one with it. */
+    private fun raw(l: Library, s: Song) = if (s.copies.isEmpty()) s else s.copy(copies = emptyList())
+
+    /** Keeps [keep]; the others go to the trash (with Undo). */
+    fun keepOnly(groups: List<Pair<DupeGroup, Song>>) {
+        val gone = groups.flatMap { (g, keep) -> g.songs.filter { it.id != keep.id } }.distinctBy { it.id }
+        if (gone.isEmpty()) return
+        val ids = gone.map { it.id }.toSet()
+        control.now.value.queue.indices.filter { control.now.value.queue[it] in ids }.reversed().forEach { control.removeFromQueue(it) }
+        ids.forEach { platform.trash(it) }
+        say("Moved ${songCountText(ids.size)} to the trash", "Undo") { ids.forEach { platform.untrash(it) } }
+    }
+    fun keepAllAsOne(groups: List<DupeGroup>) {
+        if (groups.isEmpty()) return
+        platform.change(sync = true) { d -> d.copy(dupes = groups.fold(d.dupes) { acc, g -> acc.merge(g.ids) }) }
+        say(if (groups.size == 1) "Kept as one song" else "Kept ${groups.size} songs as one each", "Undo") {
+            platform.change(sync = true) { d -> d.copy(dupes = groups.fold(d.dupes) { acc, g -> acc.unmerge(g.ids) }) }
+        }
+    }
+    fun notDuplicates(group: DupeGroup) {
+        platform.change(sync = true) { d -> d.copy(dupes = d.dupes.dismiss(group.ids)) }
+        say("Won't suggest these again", "Undo") { platform.change(sync = true) { d -> d.copy(dupes = d.dupes.undismiss(group.ids)) } }
+    }
+    /** Songs kept as one: shown separately again. */
+    fun separate(song: Song) = platform.change(sync = true) { d -> d.copy(dupes = d.dupes.unmerge(song.fileIds)) }
+
     private fun songCountText(n: Int) = if (n == 1) "1 song" else "$n songs"
     fun delete(song: Song) {
         control.now.value.queue.indices.filter { control.now.value.queue[it] == song.id }.reversed().forEach { control.removeFromQueue(it) }
-        platform.trash(song.id)
-        say("Moved “${song.title}” to the trash", "Undo") { platform.untrash(song.id) }
+        song.fileIds.forEach { platform.trash(it) }
+        say("Moved “${song.title}” to the trash", "Undo") { song.fileIds.forEach { platform.untrash(it) } }
     }
 
     // ---- Reading tags ----

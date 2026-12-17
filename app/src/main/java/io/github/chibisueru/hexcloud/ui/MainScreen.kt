@@ -128,7 +128,8 @@ fun MainScreen(
                 Tab.FILES -> BrowserScreen(onOpenFile = onOpenFile, onTransfers = { tab = Tab.TRANSFERS })
                 Tab.MUSIC -> io.github.chibisueru.hexcloud.ui.music.MusicTab(library)
                 Tab.TRANSFERS -> TransfersScreen(onBack = { tab = Tab.FILES })
-                Tab.SETTINGS -> SettingsScreen(holder.settings, onSignedOut = onSignedOut)
+                Tab.SETTINGS -> SettingsScreen(holder.settings, onSignedOut = onSignedOut,
+                    onDuplicates = { library.pages = emptyList(); library.open(io.github.chibisueru.hexcloud.shared.music.LibraryPage.DuplicatesPage); tab = Tab.MUSIC })
             }
         }
         PlayerStack(c.musicCenter, player, side = side) { topCorner, modifier ->

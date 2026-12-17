@@ -25,15 +25,18 @@ import java.io.InputStream
  *
  * URIs look like `hexcloud://<fileId>`.
  */
-class CloudDataSource(private val dao: DriveDao, private val cloud: Cloud) : BaseDataSource(/* isNetwork = */ true) {
+class CloudDataSource(private val dao: DriveDao, private val cloud: Cloud, private val pick: (String) -> String = { it }) : BaseDataSource(/* isNetwork = */ true) {
 
-    class Factory(private val dao: DriveDao, private val cloud: Cloud) : DataSource.Factory {
-        override fun createDataSource(): DataSource = CloudDataSource(dao, cloud)
+    /** [pick]: the file to read for a song kept as one with copies (the smallest on mobile data). */
+    class Factory(private val dao: DriveDao, private val cloud: Cloud, private val pick: (String) -> String = { it }) : DataSource.Factory {
+        override fun createDataSource(): DataSource = CloudDataSource(dao, cloud, pick)
     }
 
     companion object {
         const val SCHEME = "hexcloud"
         fun uriFor(fileId: String): Uri = Uri.parse("$SCHEME://$fileId")
+        /** The copy chosen when a song started: seeking reads on from the same file. */
+        private val chosen = java.util.concurrent.ConcurrentHashMap<String, String>()
     }
 
     private var uri: Uri? = null
@@ -45,7 +48,8 @@ class CloudDataSource(private val dao: DriveDao, private val cloud: Cloud) : Bas
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
-        val id = dataSpec.uri.host ?: throw IOException("Bad URI ${dataSpec.uri}")
+        val asked = dataSpec.uri.host ?: throw IOException("Bad URI ${dataSpec.uri}")
+        val id = if (dataSpec.position == 0L) pick(asked).also { chosen[asked] = it } else chosen[asked] ?: asked
         val entity = runBlocking { dao.file(id) }
             ?: throw DataSourceException(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
         val size = entity.size

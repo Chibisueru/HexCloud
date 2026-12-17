@@ -22,8 +22,10 @@ data class MusicData(
      * [liked] is in the order they were given, which stands in for the time.
      */
     val likedAt: Map<String, Long> = emptyMap(),
+    /** What was decided about duplicates. */
+    val dupes: DupeDecisions = DupeDecisions(),
 ) {
-    val isEmpty get() = folders.isEmpty() && playlists.isEmpty() && tags.isEmpty() && liked.isNullOrEmpty()
+    val isEmpty get() = folders.isEmpty() && playlists.isEmpty() && tags.isEmpty() && liked.isNullOrEmpty() && dupes.isEmpty
 
     companion object {
         const val ROOT = "root"
@@ -46,7 +48,7 @@ data class MusicData(
             // The later time when both sides liked a song (it was unliked and liked again on one).
             val times = (local.likedAt.keys + remote.likedAt.keys).associateWith { maxOf(local.likedAt[it] ?: 0, remote.likedAt[it] ?: 0) }
             return MusicData(folders.keys.toList(), playlists.values.toList(), local.tags + remote.tags, liked,
-                times.filterKeys { liked == null || it in liked })
+                times.filterKeys { liked == null || it in liked }, DupeDecisions.merge3(b.dupes, local.dupes, remote.dupes))
         }
 
         /** This device changed nothing: takes [remote], keeping tags only read here so far. */
@@ -66,7 +68,7 @@ data class MusicData(
     }
 
     /** Without what belongs to files that are gone. */
-    fun pruned(fileIds: Set<String>) = copy(tags = tags.filterKeys { it in fileIds }, liked = liked?.filter { it in fileIds }, likedAt = likedAt.filterKeys { it in fileIds })
+    fun pruned(fileIds: Set<String>) = copy(tags = tags.filterKeys { it in fileIds }, liked = liked?.filter { it in fileIds }, likedAt = likedAt.filterKeys { it in fileIds }, dupes = dupes.pruned(fileIds))
 }
 
 @Serializable
@@ -138,8 +140,12 @@ data class Song(
     val file: TrackFile, val tags: SongTags?, val liked: Boolean = false, val folderCover: TrackFile? = null,
     /** Orders the liked songs by when they got their heart: the time (ms), or for likes from before times were kept, their place in the list. */
     val likedRank: Long = 0,
+    /** Kept as one with this song (it's the best of them): the other files, which may play instead. */
+    val copies: List<TrackFile> = emptyList(),
 ) {
     val id get() = file.id
+    /** This song's file and its copies' (all go when it's deleted). */
+    val fileIds: List<String> get() = listOf(file.id) + copies.map { it.id }
     /** Names the picture shown for the song: its folder's cover picture, otherwise the one inside the song. */
     val coverKey: String? get() = folderCover?.let { FolderCovers.key(it) } ?: tags?.cover
     val title: String = tags?.title ?: file.name.substringBeforeLast('.')
@@ -165,12 +171,18 @@ class Library(
     val roots: List<String> = emptyList(),
     val folders: Map<String, TrackFolder> = emptyMap(),
     val loaded: Boolean = false,
+    /** For each file kept as one with others, the song that stands for them all. */
+    private val standIn: Map<String, String> = emptyMap(),
 ) {
-    val liked: List<Song> by lazy { all.values.filter { it.liked } }
+    val liked: List<Song> by lazy { all.values.filter { it.liked && it.id !in standIn } }
+    /** The song as the library shows it: a copy kept as one with others is that one song. */
+    fun shown(id: String): Song? = all[standIn[id] ?: id]
+    /** Copies kept as one, not shown by themselves. */
+    fun isHiddenCopy(id: String) = id in standIn
     private val byFolder by lazy { all.values.groupBy { it.file.folderId } }
     private val children by lazy { folders.values.groupBy { it.parentId } }
 
-    fun songsOf(p: Playlist) = p.songs.mapNotNull { all[it] }
+    fun songsOf(p: Playlist) = p.songs.mapNotNull { shown(it) }.distinctBy { it.id }
     fun subfolders(id: String): List<TrackFolder> = children[id.takeIf { it != MusicData.ROOT }].orEmpty()
     fun songsIn(id: String): List<Song> = byFolder[id.takeIf { it != MusicData.ROOT }].orEmpty()
     fun songsUnder(id: String): List<Song> =
@@ -201,17 +213,30 @@ class Library(
                 return f.cover ?: f.takeIf { FolderCovers.DISC.matches(it.name) }?.parentId?.let { byId[it]?.cover }
             }
             val place = data.liked?.withIndex()?.associate { (i, id) -> id to i.toLong() }.orEmpty()
-            val all = files.associate {
+            val raw = files.associate {
                 it.id to Song(it, data.tags[it.id], if (liked == null) it.starred else it.id in liked, coverOf(it.folderId),
                     likedRank = data.likedAt[it.id] ?: place[it.id] ?: 0)
             }
+            // Kept as one: the best copy stands for the rest, liked if any of them is.
+            val standIn = HashMap<String, String>()
+            val all = HashMap(raw)
+            for (g in data.dupes.merged) {
+                val copies = g.mapNotNull { raw[it] }
+                if (copies.size < 2) continue
+                val best = Duplicates.best(copies)
+                copies.forEach { if (it.id != best.id) standIn[it.id] = best.id }
+                all[best.id] = best.copy(liked = copies.any { it.liked }, likedRank = copies.maxOf { it.likedRank }, copies = copies.filter { it.id != best.id }.map { it.file })
+            }
+            fun shown(s: Song) = all.getValue(standIn[s.id] ?: s.id)
             val roots = data.folders.filter { it == MusicData.ROOT || it in byId }
             val everything = MusicData.ROOT in roots
             val included = if (everything) emptySet() else withSubfolders(roots, folders)
-            val songs = if (everything) all.values.toList() else all.values.filter { it.file.folderId in included }
-            val albums = groupAlbums(songs) { id -> byId[id] }.map { list ->
+            val inFolders = if (everything) raw.values.toList() else raw.values.filter { it.file.folderId in included }
+            val songs = inFolders.map(::shown).distinctBy { it.id }
+            // An album whose songs are all copies kept as one with others' folds into theirs; one partly kept stays whole.
+            val albums = groupAlbums(inFolders) { id -> byId[id] }.filter { list -> !list.all { it.id in standIn } }.map { list ->
                 Album(list.first().album!!.lowercase() + "\u0000" + list.minOf { it.id }, list.first().album!!, albumArtistOf(list),
-                    list.maxOf { it.tags?.year ?: 0 }, list.sortedWith(trackOrder))
+                    list.maxOf { it.tags?.year ?: 0 }, list.sortedWith(trackOrder).map(::shown).distinctBy { it.id })
             }
             val unknownAlbum = songs.filter { it.album == null }
             val artists = songs.groupBy { it.artist?.lowercase().orEmpty() }
@@ -219,7 +244,7 @@ class Library(
             return Library(
                 all, songs,
                 if (unknownAlbum.isEmpty()) albums else albums + Album("", "Unknown album", null, 0, unknownAlbum),
-                artists, data.playlists, roots, byId, loaded = true,
+                artists, data.playlists, roots, byId, loaded = true, standIn = standIn,
             )
         }
 
