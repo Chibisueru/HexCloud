@@ -5,6 +5,9 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +55,9 @@ fun NotesTab(state: NotesState) {
             backHandler = { enabled, onBack -> BackHandler(enabled, onBack) },
         )
     }
-    NotesScreen(c.notes, ui, state)
+    // Below the status bar and clear of a camera cutout, like the other tabs.
+    NotesScreen(c.notes, ui, state, androidx.compose.ui.Modifier.windowInsetsPadding(
+        androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)))
 }
 
 /** One note: its text (pastes straight into a chat) and its .md file. Several: their .md files. */

@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
@@ -221,7 +224,7 @@ private fun highlight(text: String, query: String, color: Color): AnnotatedStrin
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NotesScreen(store: NotesStore, ui: NotesUi, state: NotesState) {
+fun NotesScreen(store: NotesStore, ui: NotesUi, state: NotesState, modifier: Modifier = Modifier) {
     val s by store.state.collectAsState()
     // While it's on screen, changes from elsewhere come in every minute.
     LaunchedEffect(Unit) {
@@ -286,7 +289,7 @@ fun NotesScreen(store: NotesStore, ui: NotesUi, state: NotesState) {
 
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (ui.desktop) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    BoxWithConstraints(Modifier.fillMaxSize()
+    BoxWithConstraints(modifier.fillMaxSize()
         // Ctrl+N: a new note (desktop).
         .then(if (ui.desktop) Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed) && e.key == Key.N && !e.isShiftPressed) { newNote(); true } else false
@@ -379,12 +382,16 @@ private fun Empty(icon: ImageVector, title: String, body: String) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 /** The desktop's left pane: all notes, favorites and each category (nested ones indented). */
 @Composable
 private fun Categories(modifier: Modifier, s: NotesData, state: NotesState, ui: NotesUi, onMenu: (String, String) -> Unit) {
     val live = s.notes.filter { !it.deleted }
     Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp, horizontal = 8.dp)) {
-        Text("Notes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Notes", style = MaterialTheme.typography.displaySmall, maxLines = 1, modifier = Modifier.weight(1f))
+            if (s.syncing) androidx.compose.material3.LoadingIndicator(Modifier.size(36.dp))
+        }
         @Composable
         fun row(f: NoteFilter, label: String, icon: ImageVector, count: Int, depth: Int = 0, menu: Boolean = false) {
             val on = state.filter == f
@@ -418,7 +425,7 @@ private fun Categories(modifier: Modifier, s: NotesData, state: NotesState, ui: 
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NoteList(
     modifier: Modifier, s: NotesData, shown: List<Note>, state: NotesState, ui: NotesUi, wide: Boolean, store: NotesStore,
@@ -427,26 +434,34 @@ private fun NoteList(
 ) {
     val c = MaterialTheme.colorScheme
     Column(modifier) {
-        if (!state.picked.isEmpty && (!ui.desktop || state.picked.size > 1)) PickBar(state, picked, actionsFor, onDelete, onMove, store, all = shown.map { it.key })
-        else Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!wide) Text("Notes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 12.dp))
-            TextField(
-                state.query, { state.query = it }, Modifier.weight(1f).height(52.dp), singleLine = true,
-                placeholder = { Text("Search notes") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = { if (state.query.isNotEmpty()) IconButton({ state.query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
-                shape = RoundedCornerShape(50),
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-            )
+        // The title (and search), with the selection bar over it while picking, so the list doesn't move.
+        Box {
+            Column {
+                if (wide) Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchBox(state, Modifier.weight(1f), focusOnOpen = false)
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(64.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Notes", style = MaterialTheme.typography.displaySmall, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (s.syncing) androidx.compose.material3.LoadingIndicator(Modifier.size(40.dp))
+                        IconButton({ state.searching = !state.searching; if (!state.searching) state.query = "" }, androidx.compose.material3.IconButtonDefaults.shapes()) {
+                            Icon(Icons.Filled.Search, "Search notes")
+                        }
+                    }
+                    if (state.searching) SearchBox(state, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), focusOnOpen = true)
+                }
+            }
+            if (!state.picked.isEmpty && (!ui.desktop || state.picked.size > 1)) Surface(color = c.surface, modifier = Modifier.matchParentSize()) {
+                Box(contentAlignment = Alignment.BottomStart) { PickBar(state, picked, actionsFor, onDelete, onMove, store, all = shown.map { it.key }) }
+            }
         }
-        if (s.syncing) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp)) else Spacer(Modifier.height(2.dp))
         s.error?.let { e ->
             val offline = s.notes.any { it.dirty }
-            Text(if (offline) "Offline: changes are kept here and sync later. ($e)" else e, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Text(if (offline) "Offline: changes are kept here and sync later." else e, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp))
         }
         if (!wide) {
             var menuFor by remember { mutableStateOf<String?>(null) }
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)) {
                 val chips = buildList {
                     add(NoteFilter.All to "All"); add(NoteFilter.Favorites to "Favorites")
                     if (s.categories.isNotEmpty() && s.notes.any { !it.deleted && it.category.isEmpty() }) add(NoteFilter.Uncategorized to "No category")
@@ -454,12 +469,10 @@ private fun NoteList(
                 }
                 items(chips, key = { it.second + it.first.javaClass.simpleName }) { (f, label) ->
                     Box {
-                        FilterChip(state.filter == f, onClick = { state.filter = f }, label = { Text(label) },
-                            leadingIcon = if (f == NoteFilter.Favorites) ({ Icon(Icons.Filled.Star, null, Modifier.size(18.dp)) }) else null,
-                            // The open category's own menu: rename it, or take it away.
-                            trailingIcon = if (f is NoteFilter.Category && state.filter == f) ({
-                                Icon(Icons.Filled.MoreVert, "Category options", Modifier.size(18.dp).clickable { menuFor = f.name })
-                            }) else null)
+                        // A tap on the open category: its menu (rename it, or take it away).
+                        io.github.chibisueru.hexcloud.shared.ui.Bubble(label, state.filter == f) {
+                            if (f is NoteFilter.Category && state.filter == f) menuFor = f.name else state.filter = f
+                        }
                         if (f is NoteFilter.Category) DropdownMenu(menuFor == f.name, { menuFor = null }) {
                             DropdownMenuItem({ Text("Rename…") }, { menuFor = null; onCategoryMenu(f.name, "rename") })
                             DropdownMenuItem({ Text("Remove category (keeps its notes)") }, { menuFor = null; onCategoryMenu(f.name, "remove") })
@@ -476,14 +489,13 @@ private fun NoteList(
         }
         val listState = rememberLazyListState()
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp + LocalBottomSpace.current),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown, key = { it.key }) { n ->
+            LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp + LocalBottomSpace.current)) {
+                itemsIndexed(shown, key = { _, n -> n.key }) { i, n ->
                     ui.contextMenu({
                         val ns = if (n.key in state.picked) picked() else listOf(n)
                         actionsFor(ns)
                     }) {
-                        NoteCard(n, state.query, picked = n.key in state.picked, open = wide && state.open == n.key, onPress = onPress)
+                        NoteRow(n, state.query, first = i == 0, last = i == shown.lastIndex, picked = n.key in state.picked, open = wide && state.open == n.key, onPress = onPress)
                     }
                 }
             }
@@ -492,30 +504,54 @@ private fun NoteList(
     }
 }
 
+@Composable
+private fun SearchBox(state: NotesState, modifier: Modifier, focusOnOpen: Boolean) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    OutlinedTextField(
+        state.query, { state.query = it }, modifier.focusRequester(focus), singleLine = true,
+        placeholder = { Text("Search notes") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = {
+            if (state.query.isNotEmpty() || focusOnOpen) IconButton({ state.query = ""; if (focusOnOpen) state.searching = false }) { Icon(Icons.Filled.Close, "Close search") }
+        },
+        shape = androidx.compose.foundation.shape.CircleShape,
+    )
+    if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/** A note in the list, in the same grouped rows as the music and settings. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteCard(n: Note, query: String, picked: Boolean, open: Boolean, onPress: (Note, Boolean) -> Unit) {
+private fun NoteRow(n: Note, query: String, first: Boolean, last: Boolean, picked: Boolean, open: Boolean, onPress: (Note, Boolean) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Card(
-        colors = CardDefaults.cardColors(containerColor = when { picked -> c.primaryContainer; open -> c.secondaryContainer; else -> c.surfaceContainer }),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onPress(n, false) }, onLongClick = { onPress(n, true) }),
+    val bg by androidx.compose.animation.animateColorAsState(when { picked -> c.secondaryContainer; open -> c.primaryContainer; else -> c.surfaceContainer })
+    val fg = if (open && !picked) c.onPrimaryContainer else c.onSurface
+    val sub = if (open && !picked) c.onPrimaryContainer else c.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.5.dp)
+            .clip(io.github.chibisueru.hexcloud.shared.ui.groupShape(first, last, picked || open)).background(bg)
+            .combinedClickable(onClick = { onPress(n, false) }, onLongClick = { onPress(n, true) })
+            .padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        if (picked) Box(Modifier.padding(end = 14.dp).size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.primary), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Check, "Selected", Modifier.size(18.dp), tint = c.onPrimary)
+        }
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(highlight(n.shownTitle, query, c.tertiaryContainer), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (n.favorite) Icon(Icons.Filled.Star, "Favorite", Modifier.size(18.dp), tint = c.primary)
+                Text(highlight(n.shownTitle, query, c.tertiaryContainer), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = fg,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (n.favorite) Icon(Icons.Filled.Star, "Favorite", Modifier.padding(start = 6.dp).size(16.dp), tint = if (open) fg else c.primary)
             }
             val body = snippet(n, query)
-            if (body.isNotEmpty()) Text(highlight(body, query, c.tertiaryContainer), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(day(n.modified), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                if (n.category.isNotEmpty()) Text("· ${n.category}", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (body.isNotEmpty()) Text(highlight(body, query, c.tertiaryContainer), style = MaterialTheme.typography.bodyMedium, color = sub,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(listOfNotNull(day(n.modified), n.category.ifEmpty { null }).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = sub,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
                 if (n.conflict != null) Icon(Icons.Filled.Warning, "Changed on another device too", Modifier.size(16.dp), tint = c.error)
-                else if (n.dirty) Icon(Icons.Filled.CloudOff, "Not synced yet", Modifier.size(16.dp), tint = c.onSurfaceVariant)
-                if (n.readonly) Icon(Icons.Filled.Lock, "Read only", Modifier.size(16.dp), tint = c.onSurfaceVariant)
+                else if (n.dirty) Icon(Icons.Filled.CloudOff, "Not synced yet", Modifier.size(16.dp), tint = sub)
+                if (n.readonly) Icon(Icons.Filled.Lock, "Read only", Modifier.size(16.dp), tint = sub)
             }
         }
     }
