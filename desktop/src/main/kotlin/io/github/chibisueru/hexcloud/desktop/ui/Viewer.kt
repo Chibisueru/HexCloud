@@ -58,6 +58,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -104,12 +105,19 @@ private sealed interface Load {
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownload: (DriveFile) -> Unit, onClose: () -> Unit) {
+fun Viewer(
+    c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownload: (DriveFile) -> Unit, onClose: () -> Unit,
+    /** Where a video is read from; tests pass a local file. */
+    videoSource: (DriveFile) -> String = { c.stream.urlFor(it) },
+) {
     var index by remember { mutableIntStateOf(siblings.indexOfFirst { it.id == start.id }.coerceAtLeast(0)) }
     val list = siblings.ifEmpty { listOf(start) }
     val file = list[index.coerceIn(0, list.lastIndex)]
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Keys go to whatever has focus. A clicked control that goes away (the video's controls hide
+    // after a moment, the title bar in fullscreen) takes the focus with it, so the viewer takes it back.
+    var lostFocus by remember { mutableIntStateOf(0) }
+    LaunchedEffect(lostFocus) { focus.requestFocus() }
     LaunchedEffect(file.id) { c.drive.markOpened(file.id) }
     fun step(d: Int) { index = (index + d).coerceIn(0, list.lastIndex) }
     /** Keys for the video or music on screen (Space plays/pauses); true when it used the key. */
@@ -131,7 +139,7 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
 
     Surface(
         color = Color(0xF0101114),
-        modifier = Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+        modifier = Modifier.fillMaxSize().onFocusChanged { if (!it.hasFocus) lostFocus++ }.focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (e.key != Key.Escape && keysHere?.invoke(e.key) == true) return@onPreviewKeyEvent true
             when (e.key) {
@@ -158,7 +166,7 @@ fun Viewer(c: AppContainer, start: DriveFile, siblings: List<DriveFile>, onDownl
                 when {
                     kind == FileKind.IMAGE && canPreviewImage(file.name) -> ImageView(c, file)
                     kind == FileKind.VIDEO -> key(file.id) { VideoPlayerView(c, file, list.filter { isSubtitleFile(it.name) },
-                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, onKeysReady = { mediaKeys = file.id to it }) }
+                        fontFiles = list.filter { MediaEngine.isFontFile(it.name) }, source = { videoSource(file) }, onKeysReady = { mediaKeys = file.id to it }) }
                     kind == FileKind.AUDIO -> MusicPlayerView(c, file, list.filter { kindOf(it.mimeType, it.name) == FileKind.AUDIO }) { toggle ->
                         mediaKeys = file.id to { k -> if (k == Key.Spacebar) { toggle(); true } else false }
                     }
