@@ -203,7 +203,7 @@ fun main(args: Array<String>) {
             androidx.compose.runtime.CompositionLocalProvider(io.github.chibisueru.hexcloud.desktop.ui.LocalFullscreen provides fullscreen,
                 io.github.chibisueru.hexcloud.desktop.ui.LocalQuit provides { requestQuit() }) {
                 HexCloudTheme(settings.themeMode, settings.systemAccent) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    io.github.chibisueru.hexcloud.shared.ui.AppSurface {
                         App(c, browser)
                     }
                     if (askQuit) ConfirmDialog(

@@ -80,7 +80,7 @@ class MainActivity : FragmentActivity() {
 
             HexCloudTheme(themeMode = s.themeMode, dynamicColor = s.dynamicColor) {
                 Box(Modifier.fillMaxSize()) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    io.github.chibisueru.hexcloud.shared.ui.AppSurface {
                         AppNav(
                             startConfigured = s.isConfigured,
                             sessionLost = c.cloud.sessionLost,

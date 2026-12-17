@@ -82,7 +82,7 @@ fun SettingsScreen(c: AppContainer, state: SettingsState, onSignedOut: () -> Uni
             SettingGroup("Colors", listOf(
                 SettingRow(Icons.Filled.DarkMode, "Theme", below = { Choice(listOf("System", "Light", "Dark"), s.themeMode, Modifier.widthIn(max = 520.dp)) { i -> c.settings.update { it.copy(themeMode = i) } } }),
                 SettingRow(Icons.Filled.ColorLens, "Use system accent color",
-                    if (look.palette != null) "Colors follow your desktop's color scheme" else if (look.accent != null) "Colors follow your desktop's accent color" else "Your desktop doesn't set an accent color, so the app's blue is used",
+                    if (look.palette != null) "Colors follow your desktop's color scheme" else if (look.accent != null) "Colors follow your desktop's accent color" else "Your desktop doesn't set an accent color, so the app's own purple is used",
                     checked = s.systemAccent) { c.settings.update { it.copy(systemAccent = !it.systemAccent) } },
                 SettingRow(Icons.Filled.LibraryMusic, "Music player colors", "From each song's album art, or the same as everywhere else in the app",
                     below = { PlayerColorsChoice(c.musicCenter, "App colors", Modifier.widthIn(max = 520.dp)) }),

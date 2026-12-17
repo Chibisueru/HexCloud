@@ -250,6 +250,8 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        containerColor = io.github.chibisueru.hexcloud.shared.ui.pageColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         // The bottom navigation bar (in MainScreen) already handles the bottom inset.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalBottomSpace.current)) },

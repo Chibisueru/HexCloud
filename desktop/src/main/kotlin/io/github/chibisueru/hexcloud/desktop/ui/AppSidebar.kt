@@ -95,7 +95,9 @@ fun AppSidebar(c: AppContainer, state: BrowserState, tab: Tab, onTab: (Tab) -> U
     val pinnable = drag.items.filterIsInstance<DriveItem.Dir>().any { it.id !in settings.pinned }
     val listState = remember { LazyListState() }
 
-    Column(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    // Over the backdrop the sidebar lets a little of it through, like Nextcloud's frosted panels.
+    val sidebarColor = MaterialTheme.colorScheme.surfaceContainerLow.let { if (io.github.chibisueru.hexcloud.shared.ui.LocalHexBackdrop.current) it.copy(alpha = 0.72f) else it }
+    Column(modifier.background(sidebarColor)) {
         // ---- 1. The app's tabs ----
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(Tab.FILES, Tab.MUSIC, Tab.NOTES, Tab.SETTINGS).forEach { t ->
