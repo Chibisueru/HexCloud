@@ -166,6 +166,38 @@ class MusicLibraryTest {
         assertEquals(listOf("4", "A", "B", "C"), sortSongs(l.songs, SortChoice(LibrarySort.TITLE)).map { it.title })
     }
 
+    @Test fun `an album holds together when its songs name different artists`() {
+        val dirs = listOf(
+            TrackFolder("f", null, "Box"), TrackFolder("a", null, "Album"), TrackFolder("d1", "a", "CD 1"), TrackFolder("d2", "a", "CD 2"),
+            TrackFolder("p", null, "Phone"), TrackFolder("q", null, "PC"),
+        )
+        val files = listOf(
+            track("1", "1.opus", "f"), track("2", "2.opus", "f"), track("3", "3.opus", "f"), track("4", "4.opus", "f"),
+            track("5", "5.flac", "d1"), track("6", "6.flac", "d2"),
+            track("7", "7.mp3", "p"), track("8", "8.mp3", "q"),
+            track("9", "9.mp3", "p"), track("10", "10.mp3", "q"),
+        )
+        val tags = mapOf(
+            // Album artists that differ per song, a featured artist and a song with none: one album.
+            "1" to SongTags("A", "Arc", "Box", albumArtist = "Arc"), "2" to SongTags("B", "Arc", "Box", albumArtist = "Arc"),
+            "3" to SongTags("C", "Release", "Box", albumArtist = "Release"), "4" to SongTags("D", "Arc, Singer", "Box"),
+            // Discs in folders of their own.
+            "5" to SongTags("E", "Band", "Discs"), "6" to SongTags("F", "Band feat. Guest", "Discs"),
+            // The same album name in two folders: joined by the album artist…
+            "7" to SongTags("G", "Duo", "Shared", albumArtist = "Duo"), "8" to SongTags("H", "Duo", "Shared", albumArtist = "duo"),
+            // …and kept apart without one.
+            "9" to SongTags("I", "Solo", "Greatest"), "10" to SongTags("J", "Other", "Greatest"),
+        )
+        val l = Library.build(files, dirs, MusicData(listOf(MusicData.ROOT), tags = tags))
+        fun songs(name: String) = l.albums.filter { it.name == name }.map { a -> a.songs.map { it.id }.sorted() }
+        assertEquals(listOf(listOf("1", "2", "3", "4")), songs("Box"))
+        assertEquals("Arc", l.albums.first { it.name == "Box" }.artist)
+        assertEquals(listOf(listOf("5", "6")), songs("Discs"))
+        assertEquals("Band", l.albums.first { it.name == "Discs" }.artist)
+        assertEquals(listOf(listOf("7", "8")), songs("Shared"))
+        assertEquals(setOf(listOf("9"), listOf("10")), songs("Greatest").toSet())
+    }
+
     @Test fun `a folder's cover picture goes to its songs`() {
         fun pic(id: String, name: String, folder: String, size: Long = 1000) = TrackFile(id, folder, name, "image/jpeg", size, 7, false)
         val plain = listOf(

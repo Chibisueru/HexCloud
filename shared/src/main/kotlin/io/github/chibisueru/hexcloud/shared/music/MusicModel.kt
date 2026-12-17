@@ -193,14 +193,10 @@ class Library(
             val everything = MusicData.ROOT in roots
             val included = if (everything) emptySet() else withSubfolders(roots, folders)
             val songs = if (everything) all.values.toList() else all.values.filter { it.file.folderId in included }
-            // Compilations: one album, also when its songs name different artists.
-            val albums = songs.filter { it.album != null }
-                .groupBy { it.album!!.lowercase() + "\u0000" + (it.tags?.albumArtist?.lowercase() ?: ("folder:" + it.file.folderId)) }
-                .map { (key, list) ->
-                    val artists = list.mapNotNull { it.albumArtist }.distinctBy { it.lowercase() }
-                    Album(key, list.first().album!!, if (artists.size > 1) "Various artists" else artists.firstOrNull(),
-                        list.maxOf { it.tags?.year ?: 0 }, list.sortedWith(trackOrder))
-                }
+            val albums = groupAlbums(songs) { id -> byId[id] }.map { list ->
+                Album(list.first().album!!.lowercase() + "\u0000" + list.minOf { it.id }, list.first().album!!, albumArtistOf(list),
+                    list.maxOf { it.tags?.year ?: 0 }, list.sortedWith(trackOrder))
+            }
             val unknownAlbum = songs.filter { it.album == null }
             val artists = songs.groupBy { it.artist?.lowercase().orEmpty() }
                 .map { (key, list) -> Artist(key, list.first().artist ?: "Unknown artist", list) }
@@ -209,6 +205,42 @@ class Library(
                 if (unknownAlbum.isEmpty()) albums else albums + Album("", "Unknown album", null, 0, unknownAlbum),
                 artists, data.playlists, roots, byId, loaded = true,
             )
+        }
+
+        /**
+         * Songs with the same album name make one album when they sit in the same folder (disc
+         * folders, "CD 2", count as the album's folder) or name the same album artist. Album
+         * artist tags often differ from song to song (each song's own artist, or none on some),
+         * so the folder holds an album together; the album artist joins its discs and copies
+         * spread over folders.
+         */
+        private fun groupAlbums(songs: List<Song>, folder: (String) -> TrackFolder?): List<List<Song>> {
+            fun home(s: Song): String {
+                val f = s.file.folderId?.let(folder) ?: return "root"
+                return (if (FolderCovers.DISC.matches(f.name)) f.parentId else f.id) ?: "root"
+            }
+            return songs.filter { it.album != null }.groupBy { it.album!!.lowercase() }.values.flatMap { same ->
+                // Union-find over the songs of one album name, joined by folder and by album artist.
+                val parent = IntArray(same.size) { it }
+                fun root(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; parent[i] = r; return r }
+                fun join(keyOf: (Song) -> String?) {
+                    val first = HashMap<String, Int>()
+                    same.forEachIndexed { i, s -> keyOf(s)?.let { k -> first[k]?.let { parent[root(i)] = root(it) } ?: first.put(k, i) } }
+                }
+                join { home(it) }
+                join { it.tags?.albumArtist?.lowercase() }
+                same.indices.groupBy { root(it) }.values.map { ids -> ids.map { same[it] } }
+            }
+        }
+
+        private val featuring = Regex(""",\s|;\s*|\s+(feat\.?|ft\.|featuring)\s+""", RegexOption.IGNORE_CASE)
+
+        /** The album artist most of its songs name (a song's own first artist when it names none); "Various artists" if none does. */
+        private fun albumArtistOf(list: List<Song>): String? {
+            val names = list.mapNotNull { s -> s.tags?.albumArtist ?: s.artist?.split(featuring)?.first()?.trim()?.takeIf { it.isNotEmpty() } }
+            if (names.isEmpty()) return null
+            val (top, count) = names.groupBy { it.lowercase() }.values.map { it.first() to it.size }.maxBy { it.second }
+            return if (count * 2 > list.size) top else "Various artists"
         }
 
         private val trackOrder = compareBy<Song> { it.tags?.disc ?: 0 }.thenBy { it.tags?.track ?: 0 }.thenBy(NaturalOrder) { it.file.name }
