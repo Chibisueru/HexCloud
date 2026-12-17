@@ -216,7 +216,7 @@ class NotesTest {
         frames(30)
         place.open = s.state.value.notes.first { it.id == 1L }.key
         frames(30)
-        java.io.File("/tmp/claude-1000/s/186252569111/scratchpad/notes-desktop.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        java.io.File("build/screenshots").apply { mkdirs() }.resolve("notes-desktop.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
         scene.close()
     }
 
@@ -237,7 +237,7 @@ class NotesTest {
         }
         var t = 0L
         fun frames(n: Int = 10) = repeat(n) { scene.render(t); t += 16_000_000L; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(5) }
-        fun shot(name: String) = java.io.File("/tmp/claude-1000/s/186252569111/scratchpad/$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        fun shot(name: String) = java.io.File("build/screenshots").apply { mkdirs() }.resolve("$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
         frames(30)
         // The + button, bottom right: opens its menu.
         val fab = androidx.compose.ui.geometry.Offset(824f - 16f * 2 - 56f, 1600f - 16f * 2 - 56f)
