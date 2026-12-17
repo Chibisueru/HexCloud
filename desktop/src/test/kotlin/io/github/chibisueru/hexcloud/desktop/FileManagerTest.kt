@@ -126,6 +126,41 @@ class FileManagerTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
+    fun selectionBoxFromTheEmptyEndOfRows() {
+        val state = BrowserState(c)
+        val ids = (1..5).map { c.drive.createFolder(null, "A$it") }
+        state.openFolder(null)
+        val scene = ImageComposeScene(1280, 800, Density(1.25f)) {
+            HexCloudTheme(1) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { App(c, state) } }
+        }
+        var t = 0L
+        fun frames(n: Int = 10) = repeat(n) { scene.render(t); t += 16_000_000L }
+        val held = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true)
+        fun send(type: PointerEventType, at: Offset, down: Boolean) {
+            scene.sendPointerEvent(type, at, buttons = if (down) held else androidx.compose.ui.input.pointer.PointerButtons(), button = androidx.compose.ui.input.pointer.PointerButton.Primary.takeIf { type != PointerEventType.Move })
+            frames(2)
+        }
+        fun drag(from: Offset, to: Offset) {
+            send(PointerEventType.Move, from, false); send(PointerEventType.Press, from, true)
+            for (i in 1..8) send(PointerEventType.Move, from + (to - from) * (i / 8f), true)
+            send(PointerEventType.Release, to, false)
+        }
+        fun click(at: Offset) { send(PointerEventType.Move, at, false); send(PointerEventType.Press, at, true); send(PointerEventType.Release, at, false) }
+        frames(30)
+        // Rows start at y 218 and are 56 px apart; the names are short, so x 700 is past them.
+        val row = { i: Int -> 218f + 56f * i }
+        drag(Offset(700f, row(0)), Offset(720f, row(2)))
+        assertEquals(ids.take(3).toSet(), state.selection.ids, "the box picks what it touches")
+        assertEquals(null, state.folderId); assertTrue(state.drag.items.isEmpty(), "and drags nothing")
+        click(Offset(700f, row(3)))
+        assertEquals(setOf(ids[3]), state.selection.ids, "a click on the end of a row still picks the row")
+        click(Offset(700f, row(8)))
+        assertEquals(emptySet(), state.selection.ids, "a click below the rows clears")
+        scene.close()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
     fun clickSelectsAndDoubleClickOpens() {
         val state = BrowserState(c)
         val folder = c.drive.createFolder(null, "Aaa first")

@@ -152,6 +152,11 @@ import io.github.chibisueru.hexcloud.desktop.data.formatSize
 import io.github.chibisueru.hexcloud.desktop.data.kindOf
 import io.github.chibisueru.hexcloud.desktop.data.sortFolders
 import io.github.chibisueru.hexcloud.shared.ui.Selection
+import io.github.chibisueru.hexcloud.shared.ui.SelectionBox
+import io.github.chibisueru.hexcloud.shared.ui.SelectionBoxOverlay
+import io.github.chibisueru.hexcloud.shared.ui.Tracked
+import io.github.chibisueru.hexcloud.shared.ui.rememberSelectionBox
+import io.github.chibisueru.hexcloud.shared.ui.selectionBox
 import io.github.chibisueru.hexcloud.shared.ui.ShapedIcon
 import io.github.chibisueru.hexcloud.shared.ui.bouncy
 import kotlinx.coroutines.launch
@@ -194,6 +199,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     // Each place starts at its top.
     val listState = remember(state.folderId, state.special, state.searching) { LazyListState() }
     val gridState = remember(state.folderId, state.special, state.searching) { LazyGridState() }
+    val box = rememberSelectionBox()
 
     LaunchedEffect(state.message) {
         val m = state.message ?: return@LaunchedEffect
@@ -384,8 +390,13 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                             .clip(RoundedCornerShape(16.dp))
                             .then(if (dropping) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
                                 .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
-                            // A click on empty space clears the selection.
-                            .pointerInput(Unit) { detectTapGestures { state.selection = Selection.NONE; focus.requestFocus() } },
+                            // Dragging from empty space draws a selection box; a click there clears the selection.
+                            .selectionBox(
+                                box, enabled = true, selection = { state.selection }, onSelection = { state.selection = it },
+                                ctrl = { windowInfo.keyboardModifiers.isCtrlDown || (AppDirs.isMac && windowInfo.keyboardModifiers.isMetaDown) },
+                                scroll = if (settings.viewMode == ViewMode.GRID || settings.viewMode == ViewMode.LARGE_GRID) gridState else listState,
+                                onEmptyClick = { state.selection = Selection.NONE; focus.requestFocus() },
+                            ),
                     ) {
                         if (items.isEmpty()) {
                             when {
@@ -404,7 +415,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                         contentPadding = PaddingValues(start = 6.dp, end = 2.dp, bottom = 24.dp + under), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         items(items, key = { it.id }) { item ->
                                             ContextMenuArea(items = { menuFor(item) }) {
-                                                ListRow(c, state, drag, item, items, item.id in state.selection, compact, inTrash) { click(item) }
+                                                ListRow(c, state, drag, box, item, items, item.id in state.selection, compact, inTrash) { click(item) }
                                             }
                                         }
                                     }
@@ -423,13 +434,14 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                 ) {
                                     items(items, key = { it.id }) { item ->
                                         ContextMenuArea(items = { menuFor(item) }) {
-                                            GridCell(c, state, drag, item, items, item.id in state.selection, inTrash) { click(item) }
+                                            GridCell(c, state, drag, box, item, items, item.id in state.selection, inTrash) { click(item) }
                                         }
                                     }
                                 }
                                 VerticalScrollbar(rememberScrollbarAdapter(gridState), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
                             }
                         }
+                        SelectionBoxOverlay(box)
                         if (dropping) Surface(
                             shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
@@ -725,9 +737,10 @@ private fun itemColor(selected: Boolean, hovered: Boolean, dropping: Boolean, re
 
 @Composable
 private fun ListRow(
-    c: AppContainer, state: BrowserState, drag: DragUi, item: DriveItem, all: List<DriveItem>,
+    c: AppContainer, state: BrowserState, drag: DragUi, box: SelectionBox, item: DriveItem, all: List<DriveItem>,
     selected: Boolean, compact: Boolean, inTrash: Boolean, onClick: () -> Unit,
 ) {
+    box.Tracked(item.id)
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val drop = if (item is DriveItem.Dir && !inTrash) rememberFolderDrop(c, state, drag, item.id, item.name) else null
@@ -735,6 +748,7 @@ private fun ListRow(
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth().height(if (compact) 32.dp else 44.dp)
+            .then(with(box) { Modifier.item(item.id) })
             .then(drop?.modifier ?: Modifier)
             .clip(shape)
             .background(itemColor(selected, hovered, dropping, androidx.compose.ui.graphics.Color.Transparent))
@@ -744,9 +758,14 @@ private fun ListRow(
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(ICON_COLUMN)) { ItemIcon(c, item, if (compact) 20.dp else 28.dp) }
-        Text(item.name, Modifier.weight(1f).padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+        // The icon and name are the row's own; a selection box can start from the space after them.
+        Box(Modifier.weight(1f)) {
+            Row(with(box) { Modifier.grab(item.id) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(ICON_COLUMN)) { ItemIcon(c, item, if (compact) 20.dp else 28.dp) }
+                Text(item.name, Modifier.padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+            }
+        }
         if (item.starred) Icon(Icons.Filled.Star, "Favorite", Modifier.padding(horizontal = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
         val date = when (item) {
             is DriveItem.Dir -> if (inTrash) item.folder.deletedAt else item.folder.createdAt
@@ -778,9 +797,10 @@ private fun ItemIcon(c: AppContainer, item: DriveItem, size: Dp) {
 
 @Composable
 private fun GridCell(
-    c: AppContainer, state: BrowserState, drag: DragUi, item: DriveItem, all: List<DriveItem>,
+    c: AppContainer, state: BrowserState, drag: DragUi, box: SelectionBox, item: DriveItem, all: List<DriveItem>,
     selected: Boolean, inTrash: Boolean, onClick: () -> Unit,
 ) {
+    box.Tracked(item.id)
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val drop = if (item is DriveItem.Dir && !inTrash) rememberFolderDrop(c, state, drag, item.id, item.name) else null
@@ -790,6 +810,7 @@ private fun GridCell(
         shape = shape,
         color = itemColor(selected, hovered, dropping, MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier
+            .then(with(box) { Modifier.item(item.id).grab(item.id) })
             .then(drop?.modifier ?: Modifier)
             .bouncy(hover, 0.97f).clip(shape)
             .then(if (dropping) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
