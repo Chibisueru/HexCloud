@@ -307,6 +307,31 @@ class Library(
     }
 }
 
+/** A part of an artist's page: one of their albums, their songs without one, or the songs they're on in others' albums. */
+data class ArtistSection(val key: String, val title: String, val album: Album?, val songs: List<Song>) {
+    val appearsOn get() = key == ArtistSection.APPEARS_ON
+    companion object { const val APPEARS_ON = "appears-on"; const val NO_ALBUM = "no-album" }
+}
+
+/**
+ * An artist's songs by album: their own albums newest first ([oldestFirst]: the other way),
+ * songs without an album, then "Appears on": their songs on albums that are someone else's.
+ */
+fun artistSections(artist: Artist, albums: List<Album>, oldestFirst: Boolean = false): List<ArtistSection> {
+    val ids = artist.songs.map { it.id }.toSet()
+    val theirs = albums.filter { a -> a.key.isNotEmpty() && a.songs.any { it.id in ids } }
+    fun own(a: Album) = a.artist == null || a.artist.equals(artist.name, ignoreCase = true)
+    val newest = compareByDescending<Album> { it.year }.thenByDescending { a -> a.songs.maxOf { it.file.createdAt } }.thenBy(NaturalOrder) { it.name }
+    val order = if (oldestFirst) newest.reversed() else newest
+    val sections = theirs.filter(::own).sortedWith(order).map { a -> ArtistSection(a.key, a.name, a, a.songs.filter { it.id in ids }) }.toMutableList()
+    val placed = theirs.flatMap { it.songs }.map { it.id }.toSet()
+    val loose = artist.songs.filter { it.id !in placed }.sortedWith(compareBy(NaturalOrder) { it.title })
+    if (loose.isNotEmpty()) sections += ArtistSection(ArtistSection.NO_ALBUM, "Other songs", null, loose)
+    val guest = theirs.filter { !own(it) }.sortedWith(order).flatMap { a -> a.songs.filter { it.id in ids } }
+    if (guest.isNotEmpty()) sections += ArtistSection(ArtistSection.APPEARS_ON, "Appears on", null, guest)
+    return sections
+}
+
 enum class LibrarySort(val label: String) {
     CUSTOM("Own order"), TRACK("Track number"), TITLE("Title"), ARTIST("Artist"), ALBUM("Album"), FILE("File name"),
     ADDED("Date added"), DURATION("Length"), NAME("Name"), YEAR("Year"), COUNT("Number of songs"), LIKED("Date liked"),

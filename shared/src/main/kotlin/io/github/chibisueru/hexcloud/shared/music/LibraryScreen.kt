@@ -6,6 +6,8 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -173,6 +175,8 @@ class LibraryState {
     fun pickedIn(list: String) = if (pickedIn == list) picked else Selection.NONE
     fun pick(list: String, s: Selection) { pickedIn = list; picked = s }
     fun clearPicked() { picked = Selection.NONE; pickedIn = null }
+    /** Which sections of an artist's page are open, by page; all closed at first. */
+    internal val opened = androidx.compose.runtime.mutableStateMapOf<String, Set<String>>()
     /** Each list's items in the order shown, for Shift ranges and the order songs play in. */
     internal val orders = HashMap<String, List<String>>()
 }
@@ -288,9 +292,11 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
 
     /** A list of songs, playing from the one clicked; [list] names it for picking. */
     @Composable
-    fun Songs(key: String, list: String, songs: List<Song>, playlist: String? = null, numbers: Boolean = false, header: (@Composable () -> Unit)? = null, emptyText: String) {
+    fun Songs(key: String, list: String, songs: List<Song>, playlist: String? = null, numbers: Boolean = false, header: (@Composable () -> Unit)? = null, emptyText: String,
+              sections: List<ArtistSection>? = null) {
         val listState = state.lists.getOrPut(key) { LazyListState() }
-        state.orders[list] = songs.map { it.id }
+        // Shift ranges go over what's to be seen: closed albums' songs stay out.
+        state.orders[list] = (sections?.filter { it.key in state.opened[list].orEmpty() }?.flatMap { it.songs } ?: songs).map { it.id }
         val box = rememberSelectionBox()
         val picked = state.pickedIn(list)
         Box(Modifier.fillMaxSize().selectionBox(box, ui.desktop, { state.pickedIn(list) }, { state.pick(list, it) },
@@ -298,14 +304,24 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomSpace.current)) {
                 header?.let { item(key = "header") { it() } }
                 if (songs.isEmpty()) item(key = "empty") { Hint(emptyText) }
-                itemsIndexed(songs, key = { _, it -> it.id }) { i, song ->
+                fun rows(part: List<Song>, numbered: Boolean, appearsOn: Boolean = false) = itemsIndexed(part, key = { _, it -> it.id }) { i, song ->
                     Menu(list, song.id) {
-                        SongRow(center, song, current = song.id == now.currentId, playing = now.playing, first = i == 0, last = i == songs.lastIndex, number = if (numbers) song.tags?.track else null,
+                        SongRow(center, song, current = song.id == now.currentId, playing = now.playing, first = i == 0, last = i == part.lastIndex, number = if (numbered) song.tags?.track else null,
                             selected = song.id in picked, box = box, onMore = { sheetFor = song to playlist },
                             onLongClick = if (ui.desktop) null else ({ press(list, song.id, long = true) {} })) {
                             press(list, song.id, long = false) { center.control.playSongs(songs, song, shuffle = false) }
                         }
                     }
+                }
+                if (sections == null) rows(songs, numbers)
+                else for (sec in sections) {
+                    val open = sec.key in state.opened[list].orEmpty()
+                    item(key = "section:" + sec.key) {
+                        SectionHeader(center, sec, open,
+                            onToggle = { state.opened[list] = state.opened[list].orEmpty().let { if (open) it - sec.key else it + sec.key } },
+                            onPlay = { center.control.playSongs(sec.songs, sec.songs.first(), shuffle = false) })
+                    }
+                    if (open) rows(sec.songs, numbered = sec.album != null && !sec.appearsOn)
                 }
             }
             SelectionBoxOverlay(box)
@@ -491,7 +507,13 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                     LibraryPage.DuplicatesPage -> return@BoxWithConstraints
                 }
                 val sort = sortOf(sortKey, SortChoice(sorts.first()))
-                val shown = remember(songs, sort) { sortSongs(songs, sort) }
+                // An artist by album: their albums, newest first, to open one at a time; then what they're on elsewhere.
+                val sections = remember(library, page, sort) {
+                    (page as? LibraryPage.ArtistPage)?.takeIf { sort.by == LibrarySort.ALBUM }?.let { p ->
+                        library.artists.firstOrNull { it.key == p.key }?.let { artistSections(it, library.albums, oldestFirst = sort.reversed) }
+                    }
+                }
+                val shown = remember(songs, sort, sections) { sections?.flatMap { it.songs } ?: sortSongs(songs, sort) }
                 val everything = if (page is LibraryPage.FolderPage) library.songsUnder(page.id) else songs
                 val length = everything.sumOf { it.durationMs }
                 val info = listOfNotNull(sub, songCount(everything.size), if (length > 0) clock(length) else null).joinToString(" · ")
@@ -527,6 +549,7 @@ fun LibraryScreen(center: MusicCenter, state: LibraryState, modifier: Modifier =
                                 Column { subfolders.forEach { (f, n) -> LineRow(Icons.Filled.Folder, f.name, songCount(n)) { state.open(LibraryPage.FolderPage(f.id)) } } }
                             }),
                             emptyText = when { subfolders.isNotEmpty() -> ""; playlist != null -> "Add songs with the ⋮ button next to them"; else -> "No songs here" },
+                            sections = sections,
                         )
                     }
                 }
@@ -627,6 +650,33 @@ private fun PickBar(count: Int, actions: List<Pair<String, () -> Unit>>, onClose
                 }
             }
         }
+    }
+}
+
+/** An album on an artist's page: tap to open or close it; ▶ plays the artist's songs on it. */
+@Composable
+private fun SectionHeader(center: MusicCenter, sec: ArtistSection, open: Boolean, onToggle: () -> Unit, onPlay: () -> Unit) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onToggle)
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (sec.album != null) Cover(center, sec.album.songs.firstOrNull { it.coverKey != null } ?: sec.songs.first(), 56.dp, AlbumShape)
+        else Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            Icon(if (sec.appearsOn) Icons.Filled.Person else Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(sec.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val about = listOfNotNull(
+                sec.album?.year?.takeIf { it > 0 }?.toString(),
+                if (sec.appearsOn) sec.songs.mapNotNull { it.album }.distinct().size.let { if (it == 1) "on 1 album" else "on $it albums" } else null,
+                songCount(sec.songs.size),
+            ).joinToString(" · ")
+            Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        IconButton(onPlay, IconButtonDefaults.shapes()) { Icon(Icons.Filled.PlayArrow, "Play ${sec.title}") }
+        Icon(Icons.Filled.ExpandMore, if (open) "Close" else "Open", Modifier.padding(end = 8.dp).graphicsLayer { rotationZ = turn })
     }
 }
 
