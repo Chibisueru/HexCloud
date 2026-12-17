@@ -200,11 +200,23 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** Files as they are, folders each as a .zip with everything inside. */
     fun download(list: List<DriveItem>) = launchSafely {
-        val files = list.filterIsInstance<DriveItem.File>()
-        files.forEach { repo.enqueueDownload(it.file) }
+        list.filterIsInstance<DriveItem.File>().forEach { repo.enqueueDownload(it.file) }
+        list.filterIsInstance<DriveItem.Folder>().forEach { repo.enqueueArchive(listOf(it.id), emptyList(), it.name) }
         clearSelection()
-        if (files.isNotEmpty()) send("Saving ${count(files)} to Downloads/HexCloud")
+        if (list.isNotEmpty()) send("Saving ${count(list)} to Downloads/HexCloud" + if (list.any { it is DriveItem.Folder }) " (folders as .zip)" else "")
+    }
+
+    /** Everything in [list] as one .zip, named after the folder they're in ("Photos.zip"). */
+    fun downloadAsOne(list: List<DriveItem>) = launchSafely {
+        if (list.isEmpty()) return@launchSafely
+        val parents = list.map { (it as? DriveItem.File)?.file?.folderId ?: (it as? DriveItem.Folder)?.folder?.parentId }.distinct()
+        val parent = parents.singleOrNull()?.let { repo.folderName(it) } ?: if (parents == listOf(null)) "My Drive" else null
+        val name = io.github.chibisueru.hexcloud.shared.ArchivePlan.name((list.singleOrNull() as? DriveItem.Folder)?.name, parent)
+        repo.enqueueArchive(list.folderIds(), list.fileIds(), name)
+        clearSelection()
+        send("Saving ${count(list)} as $name.zip to Downloads/HexCloud")
     }
 
     fun createFolder(name: String) = launchSafely { repo.createFolder(currentFolderId.value, name) }

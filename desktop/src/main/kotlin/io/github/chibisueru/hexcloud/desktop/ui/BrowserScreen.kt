@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -253,6 +254,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
         return buildList {
             if (list.size == 1) add(ContextMenuItem("Open") { state.open(item, items) })
             add(ContextMenuItem("Download") { state.download(list) })
+            if (list.size > 1) add(ContextMenuItem("Download as one ${io.github.chibisueru.hexcloud.desktop.transfer.localArchiveFormat.extension}") { state.downloadAsOne(list) })
             if (list.size == 1) add(ContextMenuItem("Rename…") { renaming = item })
             add(ContextMenuItem("Move to…") { moving = list })
             add(ContextMenuItem("Copy to…") { copying = list })
@@ -353,6 +355,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                                 Action(Icons.Filled.DeleteForever, "Delete forever") { deleting = selected }
                             } else {
                                 Action(Icons.Filled.Download, "Download") { state.download(selected) }
+                                if (selected.size > 1) Action(Icons.Outlined.Archive, "Download as one ${io.github.chibisueru.hexcloud.desktop.transfer.localArchiveFormat.extension}") { state.downloadAsOne(selected) }
                                 Action(Icons.AutoMirrored.Filled.DriveFileMove, "Move to…") { moving = selected }
                                 Action(Icons.Outlined.FileCopy, "Copy to…") { copying = selected }
                                 if (selected.all { it.starred }) Action(Icons.Filled.Star, "Remove from Favorites") { state.setStarred(selected, false) }

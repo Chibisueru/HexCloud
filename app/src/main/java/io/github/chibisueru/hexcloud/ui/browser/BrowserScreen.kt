@@ -82,6 +82,7 @@ import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.FileCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -227,6 +228,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                         val chosen = vm.selectedItems()
                         if (chosen.isNotEmpty()) when (action) {
                             BulkAction.DOWNLOAD -> vm.download(chosen)
+                            BulkAction.ZIP -> vm.downloadAsOne(chosen)
                             BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
                             BulkAction.MOVE -> dialog = Dialog.Move(chosen)
                             BulkAction.COPY -> dialog = Dialog.Copy(chosen)
@@ -478,7 +480,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     }
 }
 
-private enum class BulkAction { DOWNLOAD, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
+private enum class BulkAction { DOWNLOAD, ZIP, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -515,6 +517,7 @@ private fun SelectionBar(
                         )
                         item(if (allStarred) Icons.Default.StarOutline else Icons.Default.Star, if (allStarred) "Remove from Favorites" else "Add to Favorites", BulkAction.STAR)
                         item(Icons.Default.FileCopy, "Copy to…", BulkAction.COPY)
+                        if (count > 1) item(Icons.Default.Archive, "Download as one .zip", BulkAction.ZIP)
                     }
                 }
             }

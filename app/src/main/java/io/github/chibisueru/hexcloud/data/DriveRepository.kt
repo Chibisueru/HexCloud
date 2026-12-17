@@ -304,6 +304,16 @@ class DriveRepository(
         return folderCount to items.size
     }
 
+    suspend fun folderName(id: String): String? = dao.folder(id)?.name
+
+    /** Folders and files saved as one .zip in Downloads/HexCloud, named "[name].zip". */
+    suspend fun enqueueArchive(folderIds: List<String>, fileIds: List<String>, name: String) {
+        val tree = folderIds.flatMap { descendantsOf(it, dao.allFolders()) }.toSet()
+        val size = dao.allFiles().filter { it.deletedAt == null && (it.folderId in tree || it.id in fileIds) }.sumOf { it.size }
+        transfers.enqueue(listOf(TransferEntity(upload = false, name = safeFileName(name) + ".zip", mimeType = "application/zip", size = size,
+            archive = TransferEntity.archiveOf(folderIds, fileIds))))
+    }
+
     suspend fun enqueueDownload(file: FileEntity) {
         transfers.enqueue(listOf(TransferEntity(upload = false, name = file.name, mimeType = file.mimeType, size = file.size, fileId = file.id)))
     }

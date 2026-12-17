@@ -1,5 +1,6 @@
 package io.github.chibisueru.hexcloud.desktop.transfer
 
+import io.github.chibisueru.hexcloud.shared.ArchiveFormat
 import io.github.chibisueru.hexcloud.desktop.data.Drive
 import io.github.chibisueru.hexcloud.desktop.data.DriveFile
 import io.github.chibisueru.hexcloud.desktop.data.SettingsStore
@@ -39,11 +40,13 @@ data class Transfer(
     val fileId: String? = null,
     /** Download: where it was saved. */
     val savedTo: File? = null,
-    /** Download: a drive folder, saved as one .tar.zst with everything inside. */
-    val folderId: String? = null,
+    /** Download: drive folders and files, saved as one archive with everything inside. */
+    val archive: ArchiveJob? = null,
 ) {
     val active get() = state == TransferState.QUEUED || state == TransferState.RUNNING
 }
+
+data class ArchiveJob(val folderIds: List<String>, val fileIds: List<String>, val name: String, val format: ArchiveFormat)
 
 /** Uploads and downloads, one at a time, in the order they were added. */
 class Transfers(
@@ -86,18 +89,25 @@ class Transfers(
 
     fun download(fileIds: List<String>) = download(fileIds, emptyList())
 
-    /** Queues files, and folders as .tar.zst archives with their subfolders kept inside. */
+    /** Queues files, and folders as archives (this computer's kind) with their subfolders kept inside. */
     fun download(fileIds: List<String>, folderIds: List<String>) {
-        val idx = drive.index.value
         val files = fileIds.mapNotNull { drive.file(it) }.filter { it.deletedAt == null }.map {
             Transfer(ids.getAndIncrement(), upload = false, name = it.name, size = it.size, fileId = it.id)
         }
-        val folders = folderIds.mapNotNull { drive.folder(it) }.map { f ->
-            val tree = drive.descendantsOf(f.id, idx.folders.filter { it.deletedAt == null })
-            val size = idx.files.filter { it.deletedAt == null && it.folderId in tree }.sumOf { it.size }
-            Transfer(ids.getAndIncrement(), upload = false, name = archiveName(f.name), size = size, folderId = f.id)
-        }
+        val folders = folderIds.mapNotNull { drive.folder(it) }.map { f -> archiveTransfer(listOf(f.id), emptyList(), f.name) }
         enqueue(files + folders)
+    }
+
+    /** Queues one archive with all of these in it, named [name] ("Photos" → "Photos.zip"). */
+    fun downloadAsOne(fileIds: List<String>, folderIds: List<String>, name: String) =
+        enqueue(listOf(archiveTransfer(folderIds, fileIds, name)))
+
+    private fun archiveTransfer(folderIds: List<String>, fileIds: List<String>, name: String): Transfer {
+        val idx = drive.index.value
+        val tree = folderIds.flatMap { drive.descendantsOf(it, idx.folders.filter { f -> f.deletedAt == null }) }.toSet()
+        val size = idx.files.filter { it.deletedAt == null && (it.folderId in tree || it.id in fileIds) }.sumOf { it.size }
+        val job = ArchiveJob(folderIds, fileIds, name, localArchiveFormat)
+        return Transfer(ids.getAndIncrement(), upload = false, name = archiveName(name, job.format), size = size, archive = job)
     }
 
     private fun enqueue(items: List<Transfer>) {
@@ -144,7 +154,8 @@ class Transfers(
             try {
                 val savedTo = when {
                     t.upload -> doUpload(t)
-                    t.folderId != null -> FolderArchive.write(drive, files, t.folderId, settings.current.downloadFolder) { p -> set(t.id) { it.copy(progress = p) } }
+                    t.archive != null -> DriveArchive.write(drive, files, t.archive.folderIds, t.archive.fileIds, t.archive.name, t.archive.format,
+                        settings.current.downloadFolder) { p -> set(t.id) { it.copy(progress = p) } }
                     else -> doDownload(t)
                 }
                 set(t.id) { it.copy(state = TransferState.DONE, progress = 1f, savedTo = savedTo) }

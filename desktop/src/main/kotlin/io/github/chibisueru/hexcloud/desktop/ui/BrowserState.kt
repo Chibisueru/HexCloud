@@ -196,8 +196,19 @@ class BrowserState(private val c: AppContainer) {
         message = UiMessage(when {
             folders.isEmpty() -> "Saving ${count(list)} to $into."
             list.size == 1 -> "Saving “${folders[0].name}” as ${io.github.chibisueru.hexcloud.desktop.transfer.archiveName(folders[0].name)} to $into."
-            else -> "Saving ${count(list)} to $into (folders as .tar.zst)."
+            else -> "Saving ${count(list)} to $into (folders as ${io.github.chibisueru.hexcloud.desktop.transfer.localArchiveFormat.extension})."
         } + " Progress is in Transfers.")
+    }
+
+    /** Everything in [list] as one archive, named after the folder they're in ("Photos.zip"). */
+    fun downloadAsOne(list: List<DriveItem>) {
+        if (list.isEmpty()) return
+        val parents = list.map { (it as? DriveItem.Doc)?.file?.folderId ?: (it as? DriveItem.Dir)?.folder?.parentId }.distinct()
+        val parent = parents.singleOrNull()?.let { c.drive.folder(it)?.name } ?: if (parents == listOf(null)) "My Drive" else null
+        val name = io.github.chibisueru.hexcloud.shared.ArchivePlan.name((list.singleOrNull() as? DriveItem.Dir)?.name, parent)
+        c.transfers.downloadAsOne(list.fileIds(), list.folderIds(), name)
+        selection = Selection.NONE
+        message = UiMessage("Saving ${count(list)} as ${io.github.chibisueru.hexcloud.desktop.transfer.archiveName(name)} to ${c.settings.current.downloadFolder.name}. Progress is in Transfers.")
     }
 
     fun move(list: List<DriveItem>, target: String?) {

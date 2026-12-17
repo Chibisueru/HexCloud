@@ -260,7 +260,7 @@ fun ItemActions(
             return@Column
         }
         SheetAction(if (item is DriveItem.Folder) Icons.Default.Folder else Icons.Default.Visibility, "Open", onOpen)
-        if (item is DriveItem.File) SheetAction(Icons.Default.Download, "Download to phone", onDownload)
+        SheetAction(Icons.Default.Download, if (item is DriveItem.Folder) "Download to phone as .zip" else "Download to phone", onDownload)
         SheetAction(
             if (item.starred) Icons.Default.StarOutline else Icons.Default.Star,
             if (item.starred) "Remove from Favorites" else "Add to Favorites",

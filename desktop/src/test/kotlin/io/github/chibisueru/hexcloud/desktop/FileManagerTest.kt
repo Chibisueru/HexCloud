@@ -88,6 +88,31 @@ class FileManagerTest {
         while (c.transfers.list.value.any { it.active } && System.currentTimeMillis() < deadline2) Thread.sleep(50)
         assertTrue(File(out, "Trip (2).tar.zst").isFile)
         assertTrue(out.listFiles()!!.none { it.name.endsWith(".part") || it.name.endsWith(".download") })
+
+        // Several items as one archive: the folder with its insides, the file beside it.
+        val loose = DriveFile("t3", null, "map.png", "image/png", 4, 1_000, 13, "/map.png")
+        c.drive.addFile(loose); cache(loose, "top!")
+        c.transfers.downloadAsOne(listOf(loose.id), listOf(top), "My Drive")
+        val deadline3 = System.currentTimeMillis() + 20_000
+        while (c.transfers.list.value.any { it.active } && System.currentTimeMillis() < deadline3) Thread.sleep(50)
+        val both = c.transfers.list.value.last()
+        assertEquals(io.github.chibisueru.hexcloud.desktop.transfer.TransferState.DONE, both.state, both.error)
+        assertEquals("My Drive.tar.zst", both.savedTo!!.name)
+        val l2 = ProcessBuilder("tar", "--zstd", "-tf", both.savedTo!!.path).redirectErrorStream(true).start()
+        val names = l2.inputStream.bufferedReader().readLines().also { l2.waitFor() }
+        assertEquals(listOf("Trip/", "Trip/Day 1/", "Trip/Day 1/beach.jpg", "Trip/Empty/", "Trip/map.png", "map.png"), names)
+
+        // A .zip (Windows): the same insides; pictures stored, text squeezed.
+        val zip = kotlinx.coroutines.runBlocking {
+            io.github.chibisueru.hexcloud.desktop.transfer.DriveArchive.write(c.drive, c.files, listOf(top), listOf(loose.id), "Mixed",
+                io.github.chibisueru.hexcloud.shared.ArchiveFormat.ZIP, out) {}
+        }
+        assertEquals("Mixed.zip", zip.name)
+        java.util.zip.ZipFile(zip).use { z ->
+            assertEquals(names, z.entries().toList().map { it.name })
+            assertEquals("sunny!", z.getInputStream(z.getEntry("Trip/Day 1/beach.jpg")).readBytes().decodeToString())
+            assertEquals(java.util.zip.ZipEntry.STORED, z.getEntry("map.png").method)
+        }
         out.deleteRecursively()
     }
 

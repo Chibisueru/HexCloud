@@ -59,7 +59,7 @@ class AppContainer(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsStore(context)
     val db: AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "drive.db")
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
         .fallbackToDestructiveMigration(dropAllTables = true) // only for very old builds; the drive is reloaded from the server
         .build()
     val dao = db.dao()
