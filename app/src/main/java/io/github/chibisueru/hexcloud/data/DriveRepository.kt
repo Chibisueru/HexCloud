@@ -41,9 +41,9 @@ class DriveRepository(
     private suspend fun pathOfItem(id: String): String? = dao.file(id)?.remoteId?.ifEmpty { null } ?: dao.folder(id)?.path?.ifEmpty { null }
 
     /** A name not taken yet in [folderPath] ("x (2).jpg" if "x.jpg" exists). */
-    suspend fun freeName(folderPath: String, name: String): String {
+    suspend fun freeName(folderPath: String, name: String, alsoTaken: Collection<String> = emptyList()): String {
         val taken = (dao.allFolders().filter { it.deletedAt == null && parentOf(it.path) == folderPath }.map { it.name } +
-            dao.allFiles().filter { it.deletedAt == null && parentOf(it.remoteId) == folderPath }.map { it.name }).map { it.lowercase() }.toSet()
+            dao.allFiles().filter { it.deletedAt == null && parentOf(it.remoteId) == folderPath }.map { it.name } + alsoTaken).map { it.lowercase() }.toSet()
         if (name.lowercase() !in taken) return name
         val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
         var n = 2
@@ -173,6 +173,25 @@ class DriveRepository(
             sync.enqueue("Couldn't move “${from.substringAfterLast('/')}”") { cloud.client.move(from, to) }
         }
         return folderIds.size - movable.size
+    }
+
+    /**
+     * Copies items into [target]; a copy next to its original gets a free name ("x (2).jpg").
+     * Folders can't go into themselves and are skipped there. The copies show once the server
+     * has made them (it gives them their IDs). Returns how many were skipped.
+     */
+    suspend fun copyAll(fileIds: List<String>, folderIds: List<String>, target: String?): Int {
+        val allFolders = dao.allFolders()
+        val copyable = folderIds.filter { id -> target == null || target !in descendantsOf(id, allFolders) }
+        val targetPath = pathOf(target)
+        val given = ArrayList<String>()
+        for (id in fileIds + copyable) {
+            val from = pathOfItem(id) ?: continue
+            val name = freeName(targetPath, from.substringAfterLast('/'), given).also { given += it }
+            val to = childPath(targetPath, name)
+            sync.enqueue("Couldn't copy “${from.substringAfterLast('/')}”") { cloud.client.copy(from, to) }
+        }
+        return folderIds.size - copyable.size
     }
 
     /** The folder plus every folder nested below it. */

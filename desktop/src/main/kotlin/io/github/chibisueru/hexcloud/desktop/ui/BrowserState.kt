@@ -208,6 +208,13 @@ class BrowserState(private val c: AppContainer) {
         else UiMessage("Moved $names to ${target?.let { c.drive.folder(it)?.name } ?: "My Drive"}")
     }
 
+    fun copy(list: List<DriveItem>, target: String?) {
+        val skipped = c.drive.copy(list.fileIds(), list.folderIds(), target)
+        selection = Selection.NONE
+        message = if (skipped > 0) UiMessage("Can't copy a folder into itself")
+        else UiMessage("Copying ${count(list)} to ${target?.let { c.drive.folder(it)?.name } ?: "My Drive"}")
+    }
+
     /** Items by ID, as dragged around the window. */
     fun itemsById(ids: Collection<String>): List<DriveItem> = ids.mapNotNull { id ->
         c.drive.folder(id)?.let { DriveItem.Dir(it) } ?: c.drive.file(id)?.let { DriveItem.Doc(it) }

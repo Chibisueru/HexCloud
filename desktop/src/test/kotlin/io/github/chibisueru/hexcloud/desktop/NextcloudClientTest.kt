@@ -29,7 +29,10 @@ class NextcloudClientTest {
 
     @AfterTest fun stop() = server.stop(0)
 
+    @Volatile private var lastHeaders: com.sun.net.httpserver.Headers? = null
+
     private fun handle(ex: HttpExchange) {
+        lastHeaders = ex.requestHeaders
         val method = ex.requestMethod
         val path = ex.requestURI.rawPath
         requests += "$method $path ${ex.requestHeaders.getFirst("Range") ?: ""}${ex.requestHeaders.getFirst("Destination")?.let { " -> $it" } ?: ""}"
@@ -60,7 +63,7 @@ class NextcloudClientTest {
                 }
             }
             method == "PUT" -> { uploads[path] = body; reply(ex, 201, "") }
-            method == "MKCOL" || method == "MOVE" || method == "DELETE" || method == "PROPPATCH" -> reply(ex, if (method == "PROPPATCH") 207 else 201, "")
+            method == "MKCOL" || method == "MOVE" || method == "COPY" || method == "DELETE" || method == "PROPPATCH" -> reply(ex, if (method == "PROPPATCH") 207 else 201, "")
             else -> reply(ex, 405, "")
         }
     }
@@ -123,6 +126,15 @@ class NextcloudClientTest {
         val req = requests.last()
         assertTrue(req.startsWith("MOVE /remote.php/dav/files/chi%20bis/Movies/a%20b%21.mkv"), req)
         assertTrue(req.endsWith("/remote.php/dav/files/chi%20bis/Movies/c%27d%2Be.mkv"), req)
+    }
+
+    @Test fun `copies with everything inside, never over something`() = runBlocking {
+        nc.copy("/Trip", "/Backup/Trip (2)")
+        val headers = lastHeaders
+        val req = requests.last()
+        assertTrue(req.startsWith("COPY /remote.php/dav/files/chi%20bis/Trip"), req)
+        assertTrue(req.endsWith("/remote.php/dav/files/chi%20bis/Backup/Trip%20%282%29"), req)
+        assertEquals("infinity", headers!!.getFirst("Depth")); assertEquals("F", headers!!.getFirst("Overwrite"))
     }
 
     @Test fun `reads ranges for seeking and for music tags`() = runBlocking {

@@ -265,6 +265,11 @@ class Nextcloud(val account: NcAccount, private val http: OkHttpClient = default
         call(request(fileUrl(from)).method("MOVE", null).header("Destination", fileUrl(to)).header("Overwrite", "F").build()).close()
     }
 
+    /** Copies a file, or a folder with everything inside. Fails if something already has the new path. */
+    suspend fun copy(from: String, to: String) = withContext(Dispatchers.IO) {
+        call(request(fileUrl(from)).method("COPY", null).header("Destination", fileUrl(to)).header("Overwrite", "F").header("Depth", "infinity").build()).close()
+    }
+
     /** Moves to the server's trash bin (or deletes, where the trash bin is off). */
     suspend fun delete(path: String) = withContext(Dispatchers.IO) {
         call(request(fileUrl(path)).delete().build()).close()

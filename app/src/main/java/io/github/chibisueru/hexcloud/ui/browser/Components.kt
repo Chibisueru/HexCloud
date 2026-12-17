@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.FileCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -234,6 +235,7 @@ fun ItemActions(
     onDownload: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
+    onCopy: () -> Unit,
     onStar: () -> Unit,
     onTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -266,6 +268,7 @@ fun ItemActions(
         )
         SheetAction(Icons.Default.Edit, "Rename", onRename)
         SheetAction(Icons.AutoMirrored.Filled.DriveFileMove, "Move", onMove)
+        SheetAction(Icons.Default.FileCopy, "Copy", onCopy)
         SheetAction(Icons.Default.Delete, "Move to trash", onTrash, tint = MaterialTheme.colorScheme.error)
     }
 }

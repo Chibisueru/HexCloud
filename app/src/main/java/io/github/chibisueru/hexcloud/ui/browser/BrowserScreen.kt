@@ -82,6 +82,8 @@ import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.FileCopy
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -131,6 +133,7 @@ private sealed interface Dialog {
     data object NewFolder : Dialog
     data class Rename(val item: DriveItem) : Dialog
     data class Move(val items: List<DriveItem>) : Dialog
+    data class Copy(val items: List<DriveItem>) : Dialog
     data class DeleteForever(val items: List<DriveItem>) : Dialog
     data object EmptyTrash : Dialog
 }
@@ -226,6 +229,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                             BulkAction.DOWNLOAD -> vm.download(chosen)
                             BulkAction.STAR -> vm.setStarred(chosen, !chosen.all { it.starred })
                             BulkAction.MOVE -> dialog = Dialog.Move(chosen)
+                            BulkAction.COPY -> dialog = Dialog.Copy(chosen)
                             BulkAction.TRASH -> vm.trash(chosen)
                             BulkAction.RESTORE -> vm.restore(chosen)
                             BulkAction.DELETE_FOREVER -> dialog = Dialog.DeleteForever(chosen)
@@ -434,6 +438,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
                 onDownload = { act { vm.download(listOf(item)) } },
                 onRename = { act { dialog = Dialog.Rename(item) } },
                 onMove = { act { dialog = Dialog.Move(listOf(item)) } },
+                onCopy = { act { dialog = Dialog.Copy(listOf(item)) } },
                 onStar = { act { vm.setStarred(listOf(item), !item.starred) } },
                 onTrash = { act { vm.trash(listOf(item)) } },
                 onRestore = { act { vm.restore(listOf(item)) } },
@@ -455,6 +460,13 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
             exclude = d.items.filterIsInstance<DriveItem.Folder>().map { it.id }.toSet(),
             onDismiss = { dialog = null },
         ) { vm.move(d.items, it); dialog = null }
+        is Dialog.Copy -> MoveDialog(
+            title = if (d.items.size == 1) "Copy “${d.items[0].name}”" else "Copy ${d.items.size} items",
+            folders = allFolders,
+            confirmLabel = "Copy here",
+            exclude = d.items.filterIsInstance<DriveItem.Folder>().map { it.id }.toSet(),
+            onDismiss = { dialog = null },
+        ) { vm.copy(d.items, it); dialog = null }
         is Dialog.DeleteForever -> DeleteForeverDialog(
             label = if (d.items.size == 1) "“${d.items[0].name}”" else "${d.items.size} items",
             onDismiss = { dialog = null },
@@ -466,7 +478,7 @@ fun BrowserScreen(onOpenFile: (String) -> Unit, onTransfers: () -> Unit) {
     }
 }
 
-private enum class BulkAction { DOWNLOAD, STAR, MOVE, TRASH, RESTORE, DELETE_FOREVER }
+private enum class BulkAction { DOWNLOAD, STAR, MOVE, COPY, TRASH, RESTORE, DELETE_FOREVER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -490,9 +502,21 @@ private fun SelectionBar(
                 act(Icons.Default.DeleteForever, "Delete permanently") { onAction(BulkAction.DELETE_FOREVER) }
             } else {
                 act(Icons.Default.Download, "Download") { onAction(BulkAction.DOWNLOAD) }
-                act(if (allStarred) Icons.Default.StarOutline else Icons.Default.Star, if (allStarred) "Remove from Favorites" else "Add to Favorites") { onAction(BulkAction.STAR) }
                 act(Icons.AutoMirrored.Filled.DriveFileMove, "Move") { onAction(BulkAction.MOVE) }
                 act(Icons.Default.Delete, "Move to trash") { onAction(BulkAction.TRASH) }
+                // The rest, in a menu: the bar has room for no more.
+                Box {
+                    var more by remember { mutableStateOf(false) }
+                    act(Icons.Default.MoreVert, "More") { more = true }
+                    DropdownMenu(more, { more = false }) {
+                        @Composable
+                        fun item(icon: ImageVector, label: String, action: BulkAction) = DropdownMenuItem(
+                            text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { more = false; onAction(action) },
+                        )
+                        item(if (allStarred) Icons.Default.StarOutline else Icons.Default.Star, if (allStarred) "Remove from Favorites" else "Add to Favorites", BulkAction.STAR)
+                        item(Icons.Default.FileCopy, "Copy to…", BulkAction.COPY)
+                    }
+                }
             }
         }
     }

@@ -91,6 +91,14 @@ class FileManagerTest {
         out.deleteRecursively()
     }
 
+    @Test
+    fun copiesGetNamesNotTakenYet() {
+        c.drive.addFile(DriveFile("n1", null, "notes.txt", "text/plain", 1, 1, 1, "/notes.txt"))
+        assertEquals("notes (2).txt", c.drive.freeName("/", "notes.txt"))
+        // Two copies in one go, of files with the same name from different folders.
+        assertEquals("notes (3).txt", c.drive.freeName("/", "notes.txt", listOf("notes (2).txt")))
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun clickSelectsAndDoubleClickOpens() {

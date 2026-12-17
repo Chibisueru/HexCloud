@@ -154,10 +154,10 @@ class Drive(
     private fun pathOfItem(id: String): String? = file(id)?.remoteId?.ifEmpty { null } ?: folder(id)?.path?.ifEmpty { null }
 
     /** A name that isn't taken yet in [folderPath] ("x (2).mkv" if "x.mkv" exists). */
-    fun freeName(folderPath: String, name: String): String {
+    fun freeName(folderPath: String, name: String, alsoTaken: Collection<String> = emptyList()): String {
         val idx = index.value
         val taken = (idx.folders.filter { it.deletedAt == null && parentOf(it.path) == folderPath }.map { it.name } +
-            idx.files.filter { it.deletedAt == null && parentOf(it.remoteId) == folderPath }.map { it.name }).map { it.lowercase() }.toSet()
+            idx.files.filter { it.deletedAt == null && parentOf(it.remoteId) == folderPath }.map { it.name } + alsoTaken).map { it.lowercase() }.toSet()
         if (name.lowercase() !in taken) return name
         val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
         var n = 2
@@ -214,6 +214,25 @@ class Drive(
             enqueue("Couldn't move “${from.substringAfterLast('/')}”") { cloud.client.move(from, to) }
         }
         return folderIds.size - movable.size
+    }
+
+    /**
+     * Copies items into [target]; a copy next to its original gets a free name ("x (2).jpg").
+     * Folders can't go into themselves and are skipped there. The copies show once the server
+     * has made them (it gives them their IDs). Returns how many were skipped.
+     */
+    fun copy(fileIds: Collection<String>, folderIds: Collection<String>, target: String?): Int {
+        val idx = index.value
+        val copyable = folderIds.filter { id -> target == null || target !in descendantsOf(id, idx.folders) }
+        val targetPath = pathOf(target)
+        val given = ArrayList<String>()
+        for (id in fileIds + copyable) {
+            val from = pathOfItem(id) ?: continue
+            val name = freeName(targetPath, from.substringAfterLast('/'), given).also { given += it }
+            val to = childPath(targetPath, name)
+            enqueue("Couldn't copy “${from.substringAfterLast('/')}”") { cloud.client.copy(from, to) }
+        }
+        return folderIds.size - copyable.size
     }
 
     fun setStarred(ids: Collection<String>, starred: Boolean) {

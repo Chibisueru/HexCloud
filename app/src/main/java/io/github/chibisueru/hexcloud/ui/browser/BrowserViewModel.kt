@@ -222,6 +222,12 @@ class BrowserViewModel(private val c: AppContainer) : ViewModel() {
         if (skipped > 0) send("Can't move a folder into itself")
     }
 
+    fun copy(list: List<DriveItem>, target: String?) = launchSafely {
+        val skipped = repo.copyAll(list.fileIds(), list.folderIds(), target)
+        clearSelection()
+        send(if (skipped > 0) "Can't copy a folder into itself" else "Copying ${count(list)}")
+    }
+
     fun setStarred(list: List<DriveItem>, starred: Boolean) = launchSafely {
         repo.setStarred(list.fileIds(), list.folderIds(), starred)
         clearSelection()

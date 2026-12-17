@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
@@ -182,6 +183,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
     var newFolder by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<DriveItem?>(null) }
     var moving by remember { mutableStateOf<List<DriveItem>?>(null) }
+    var copying by remember { mutableStateOf<List<DriveItem>?>(null) }
     var deleting by remember { mutableStateOf<List<DriveItem>?>(null) }
     var emptyingTrash by remember { mutableStateOf(false) }
     /** The last plain click, to tell a double click. */
@@ -253,6 +255,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             add(ContextMenuItem("Download") { state.download(list) })
             if (list.size == 1) add(ContextMenuItem("Rename…") { renaming = item })
             add(ContextMenuItem("Move to…") { moving = list })
+            add(ContextMenuItem("Copy to…") { copying = list })
             if (list.all { it.starred }) add(ContextMenuItem("Remove from Favorites") { state.setStarred(list, false) })
             else add(ContextMenuItem("Add to Favorites") { state.setStarred(list, true) })
             if (state.searching || state.special != null) {
@@ -351,6 +354,7 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
                             } else {
                                 Action(Icons.Filled.Download, "Download") { state.download(selected) }
                                 Action(Icons.AutoMirrored.Filled.DriveFileMove, "Move to…") { moving = selected }
+                                Action(Icons.Outlined.FileCopy, "Copy to…") { copying = selected }
                                 if (selected.all { it.starred }) Action(Icons.Filled.Star, "Remove from Favorites") { state.setStarred(selected, false) }
                                 else Action(Icons.Outlined.StarOutline, "Add to Favorites") { state.setStarred(selected, true) }
                                 Action(Icons.Outlined.Delete, "Move to trash (Delete)") { state.trash(selected) }
@@ -477,6 +481,16 @@ fun BrowserScreen(c: AppContainer, state: BrowserState, onTransfers: () -> Unit 
             exclude = exclude,
             onDismiss = { moving = null },
         ) { target -> state.move(list, target); moving = null }
+    }
+    copying?.let { list ->
+        val exclude = list.filterIsInstance<DriveItem.Dir>().flatMap { c.drive.descendantsOf(it.id, idx.folders) }.toSet()
+        FolderPickerDialog(
+            title = if (list.size == 1) "Copy “${list[0].name}”" else "Copy ${list.size} items",
+            folders = idx.folders.filter { it.deletedAt == null },
+            confirmLabel = "Copy here",
+            exclude = exclude,
+            onDismiss = { copying = null },
+        ) { target -> state.copy(list, target); copying = null }
     }
     deleting?.let { list ->
         ConfirmDialog(
