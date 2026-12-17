@@ -60,6 +60,7 @@ class AndroidMusic(private val c: AppContainer) : MusicPlatform {
 
     override fun trash(id: String) { c.scope.launch { c.repository.trash(listOf(id), emptyList()) } }
     override fun untrash(id: String) { c.scope.launch { c.repository.restore(listOf(id), emptyList()) } }
+    override fun download(ids: List<String>) { c.scope.launch { ids.forEach { id -> c.repository.fileById(id)?.let { c.repository.enqueueDownload(it) } } } }
 
     override fun decode(image: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(image, 0, image.size)?.asImageBitmap()
 

@@ -60,6 +60,7 @@ class DesktopMusic(private val c: AppContainer) : MusicPlatform {
 
     override fun trash(id: String) = c.drive.trash(listOf(id), emptyList())
     override fun untrash(id: String) = c.drive.restore(listOf(id), emptyList())
+    override fun download(ids: List<String>) = c.transfers.download(ids)
 
     override fun decode(image: ByteArray): ImageBitmap? = runCatching { Image.makeFromEncoded(image).toComposeImageBitmap() }.getOrNull()
 

@@ -46,6 +46,10 @@ val desktopMusicUi = MusicUi(
     },
     listScrollbar = { VerticalScrollbar(rememberScrollbarAdapter(it), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp)) },
     gridScrollbar = { VerticalScrollbar(rememberScrollbarAdapter(it), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp)) },
+    desktop = true,
+    contextMenu = { items, content ->
+        androidx.compose.foundation.ContextMenuArea(items = { items().map { (label, run) -> androidx.compose.foundation.ContextMenuItem(label, run) } }) { content() }
+    },
 )
 
 /** Opens Transfers; shows how many are running and how far they are. */

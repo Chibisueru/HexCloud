@@ -305,6 +305,7 @@ class DriveRepository(
     }
 
     suspend fun folderName(id: String): String? = dao.folder(id)?.name
+    suspend fun fileById(id: String): FileEntity? = dao.file(id)
 
     /** Folders and files saved as one .zip in Downloads/HexCloud, named "[name].zip". */
     suspend fun enqueueArchive(folderIds: List<String>, fileIds: List<String>, name: String) {

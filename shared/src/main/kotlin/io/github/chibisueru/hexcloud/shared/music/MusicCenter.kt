@@ -87,6 +87,8 @@ interface MusicPlatform {
     suspend fun open(id: String): ByteSource
     fun trash(id: String)
     fun untrash(id: String)
+    /** Saves the songs' files on this device (the phone's Downloads, the computer's download folder). */
+    fun download(ids: List<String>) {}
     fun decode(image: ByteArray): ImageBitmap?
     /** A small JPEG of a cover picture. */
     fun shrink(image: ByteArray): ByteArray?
@@ -157,6 +159,20 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
     }
     fun removeFromPlaylist(id: String, song: Song) = changePlaylist(id) { it.copy(songs = it.songs - song.id) }
 
+    /** Adds those not in it yet, in their order. */
+    fun addToPlaylist(p: Playlist, songs: List<Song>) {
+        if (songs.size == 1) return addToPlaylist(p, songs[0])
+        val there = data.value.playlists.firstOrNull { it.id == p.id }?.songs.orEmpty().toSet()
+        val new = songs.map { it.id }.distinct().filter { it !in there }
+        if (new.isEmpty()) { say("All already in “${p.name}”"); return }
+        changePlaylist(p.id) { it.copy(songs = it.songs + new) }
+        say("Added ${songCountText(new.size)} to “${p.name}”")
+    }
+    fun removeFromPlaylist(id: String, songs: List<Song>) {
+        val ids = songs.map { it.id }.toSet()
+        changePlaylist(id) { it.copy(songs = it.songs.filter { s -> s !in ids }) }
+    }
+
     // ---- Songs ----
 
     fun setLiked(song: Song, liked: Boolean) {
@@ -168,8 +184,33 @@ class MusicCenter(private val scope: CoroutineScope, private val platform: Music
             )
         }
     }
+    /** Hearts for all of them (they get the same time, in their order), or takes them all away. */
+    fun setLiked(songs: List<Song>, liked: Boolean) {
+        if (songs.size == 1) return setLiked(songs[0], liked)
+        val before = library.value.all.values.filter { it.liked }.map { it.id }
+        val ids = songs.map { it.id }.distinct()
+        val now = System.currentTimeMillis()
+        platform.change(sync = true) { d ->
+            d.copy(
+                liked = (d.liked ?: before).let { l -> if (liked) l - ids.toSet() + ids else l - ids.toSet() },
+                likedAt = if (liked) d.likedAt + ids.associateWith { now } else d.likedAt - ids.toSet(),
+            )
+        }
+        say(if (liked) "Liked ${songCountText(ids.size)}" else "Removed ${songCountText(ids.size)} from Liked")
+    }
     fun playNext(song: Song) { control.playNext(listOf(song)); say("Playing next: ${song.title}") }
     fun addToQueue(song: Song) { control.addToQueue(listOf(song)); say("Added to the queue") }
+    fun playNext(songs: List<Song>) { control.playNext(songs); say(if (songs.size == 1) "Playing next: ${songs[0].title}" else "Playing ${songCountText(songs.size)} next") }
+    fun addToQueue(songs: List<Song>) { control.addToQueue(songs); say("Added ${songCountText(songs.size)} to the queue") }
+    fun download(songs: List<Song>) { platform.download(songs.map { it.id }.distinct()); say("Saving ${songCountText(songs.size)}. Progress is in Transfers.") }
+    fun delete(songs: List<Song>) {
+        if (songs.size == 1) return delete(songs[0])
+        val ids = songs.map { it.id }.toSet()
+        control.now.value.queue.indices.filter { control.now.value.queue[it] in ids }.reversed().forEach { control.removeFromQueue(it) }
+        ids.forEach { platform.trash(it) }
+        say("Moved ${songCountText(ids.size)} to the trash", "Undo") { ids.forEach { platform.untrash(it) } }
+    }
+    private fun songCountText(n: Int) = if (n == 1) "1 song" else "$n songs"
     fun delete(song: Song) {
         control.now.value.queue.indices.filter { control.now.value.queue[it] == song.id }.reversed().forEach { control.removeFromQueue(it) }
         platform.trash(song.id)

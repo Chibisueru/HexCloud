@@ -312,6 +312,32 @@ class MusicLibraryTest {
         assertEquals(mapOf("b" to 9L, "c" to 7L), m.likedAt)
     }
 
+    @Test fun `picked songs go together`() = runBlocking {
+        val files = (1..4).map { track("$it", "$it.mp3", at = it.toLong()) }
+        val p = FakePlatform(files, data = MusicData(listOf(MusicData.ROOT), liked = listOf("1"), playlists = listOf(Playlist("p", "Mix", 1, listOf("2"))),
+            tags = files.associate { it.id to SongTags("Song ${it.id}") }))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val c = MusicCenter(scope, p)
+        try {
+            c.start(); delay(200)
+            fun songs(vararg ids: String) = ids.map { c.library.value.all.getValue(it) }
+            c.setLiked(songs("2", "3"), true)
+            assertEquals(listOf("1", "2", "3"), p.data.value.liked)
+            c.setLiked(songs("1", "2"), false)
+            assertEquals(listOf("3"), p.data.value.liked)
+            assertEquals(setOf("3"), p.data.value.likedAt.keys)
+            c.addToPlaylist(c.library.value.playlists.single(), songs("1", "2", "4"))
+            assertEquals(listOf("2", "1", "4"), p.data.value.playlists.single().songs, "those already in it stay where they are")
+            c.removeFromPlaylist("p", songs("2", "4"))
+            assertEquals(listOf("1"), p.data.value.playlists.single().songs)
+            c.playNext(songs("4", "3"))
+            c.delete(songs("3", "4"))
+            delay(200)
+            assertEquals(listOf("1", "2"), c.library.value.songs.map { it.id }.sorted())
+            assertTrue(p.control.now.value.queue.none { it == "3" || it == "4" }, "and they leave the queue")
+        } finally { scope.cancel() }
+    }
+
     @Test fun `hearts and favorites are separate`() = runBlocking {
         val p = FakePlatform(listOf(track("1", "1.mp3", liked = true), track("2", "2.mp3")), data = MusicData(listOf(MusicData.ROOT), tags = mapOf("1" to SongTags(), "2" to SongTags())))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
